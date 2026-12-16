@@ -117,6 +117,20 @@ def overloaded_nodes() -> list[dict[str, Any]]:
 
 
 @pytest.fixture()
+def overloaded_conditional_nodes() -> list[dict[str, Any]]:
+    """Supply four nodes with equal cross-label UIDs for conditional LINK counts."""
+    return [
+        {"__label__": label, "uid": uid, "kind": "node"}
+        for label, uid in (
+            ("Source", "same"),
+            ("Target", "same"),
+            ("Other", "o1"),
+            ("Other", "o2"),
+        )
+    ]
+
+
+@pytest.fixture()
 def overloaded_collision_nodes() -> list[dict[str, Any]]:
     """Supply distinct endpoint labels sharing the same raw UID for LINK ambiguity."""
     return [

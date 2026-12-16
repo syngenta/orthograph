@@ -32,6 +32,7 @@ from tests.graph_definition.conftest import identity_definition
 @pytest.mark.parametrize("case", ["valid", "missing", "invalid"])
 def test_overloaded_conditional_bounds_and_presence_are_independent(
     overloaded_definition: GraphDefinition,
+    overloaded_conditional_nodes: list[dict[str, Any]],
     case: str,
 ) -> None:
     """Shared endpoints isolate partitions, including invalid and missing edges."""
@@ -46,15 +47,6 @@ def test_overloaded_conditional_bounds_and_presence_are_independent(
             ),
             default="0..*",
         )
-    nodes = [
-        {"__label__": label, "uid": uid, "kind": "node"}
-        for label, uid in (
-            ("Source", "same"),
-            ("Target", "same"),
-            ("Other", "o1"),
-            ("Other", "o2"),
-        )
-    ]
     rels: list[dict[str, Any]] = [
         {
             "__label__": "LINK",
@@ -73,7 +65,7 @@ def test_overloaded_conditional_bounds_and_presence_are_independent(
             if case != "missing"
         ],
     ]
-    result = validate_data(overloaded_definition, nodes, rels)
+    result = validate_data(overloaded_definition, overloaded_conditional_nodes, rels)
     assert [
         (
             issue.code,
@@ -97,6 +89,7 @@ def test_overloaded_conditional_bounds_and_presence_are_independent(
 
 @pytest.mark.parametrize("reverse", [False, True])
 def test_overloaded_incoming_conditional_counts_share_endpoint_not_partitions(
+    overloaded_conditional_nodes: list[dict[str, Any]],
     reverse: bool,
 ) -> None:
     """Incoming shapes isolate different floors and equal cross-label UIDs."""
@@ -117,15 +110,7 @@ def test_overloaded_incoming_conditional_counts_share_endpoint_not_partitions(
         )
     result = validate_data(
         definition,
-        [
-            {"__label__": label, "uid": uid, "kind": "node"}
-            for label, uid in (
-                ("Source", "same"),
-                ("Target", "same"),
-                ("Other", "o1"),
-                ("Other", "o2"),
-            )
-        ],
+        overloaded_conditional_nodes,
         [
             {"__label__": "LINK", "__source_uid__": uid, "__target_uid__": "same"}
             for uid in ("same", "o1", "o2")
