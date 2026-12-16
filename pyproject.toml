@@ -160,6 +160,65 @@ markers = [
 doctest_optionflags = ["NORMALIZE_WHITESPACE", "ELLIPSIS"]
 
 # --------------------------------------------------------------------------- #
+#  Mypy
+# --------------------------------------------------------------------------- #
+
+[tool.mypy]
+# Report unsafe Any returns and stale configuration or suppression entries.
+warn_return_any = true
+warn_unused_configs = true
+follow_imports = "silent"
+warn_redundant_casts = true
+warn_unused_ignores = true
+# Require explicit generic parameters and exports without requiring every
+# function to be annotated; check untyped bodies and incomplete signatures.
+disallow_any_generics = true
+no_implicit_reexport = true
+disallow_untyped_defs = false
+disallow_any_unimported = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+strict_optional = true
+
+# Pydantic model typing is supplied by its mypy plugin.
+plugins = ["pydantic.mypy"]
+
+# Pydantic v2 @computed_field + @property triggers mypy's prop-decorator
+# error. This is a known mypy limitation; the code is correct and tested.
+[[tool.mypy.overrides]]
+module = "orthograph.graph_profile.models"
+disable_error_code = ["prop-decorator"]
+
+# graphglot ships no PEP 561 stubs, so all types crossing the boundary are Any.
+[[tool.mypy.overrides]]
+module = "orthograph.cypher.parser"
+disallow_any_unimported = false
+warn_return_any = false
+
+# gqlalchemy ships no PEP 561 stubs, so all types crossing the boundary are Any.
+[[tool.mypy.overrides]]
+module = "orthograph.backends.gqlalchemy.*"
+disallow_any_unimported = false
+warn_return_any = false
+
+# Ignore missing imports only for these specific external packages.
+[[tool.mypy.overrides]]
+module = "networkx.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "graphglot.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "gqlalchemy.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "IPython.*"
+ignore_missing_imports = true
+
+# --------------------------------------------------------------------------- #
 #  Ruff
 # --------------------------------------------------------------------------- #
 
