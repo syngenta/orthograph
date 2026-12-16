@@ -1,9 +1,10 @@
 """YAML loading and saving for GraphDefinition definitions."""
 
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import yaml
+from pydantic_core import PydanticUndefined
 
 from orthograph.graph_definition.graph_definition import GraphDefinition
 from orthograph.graph_definition.models import (
@@ -14,6 +15,7 @@ from orthograph.graph_definition.models import (
     PropMatch,
     RelationshipModel,
 )
+from orthograph.graph_definition.property_spec import TypeInfo
 
 
 # Map YAML type strings to Python types
@@ -45,7 +47,7 @@ def save_yaml_file(graph_definition: GraphDefinition, path: Path) -> None:
     """Save a GraphDefinition to a YAML file."""
     data = _serialize_model(graph_definition)
     with open(path, "w", encoding="utf-8") as f:
-        yaml.dump(data, f, default_flow_style=False, sort_keys=False)
+        yaml.safe_dump(data, f, default_flow_style=False, sort_keys=False)
 
 
 def _build_model(data: dict[str, Any]) -> GraphDefinition:
@@ -91,20 +93,7 @@ def _build_node_class(label: str, spec: dict[str, Any]) -> type[NodeModel]:
     optional = spec.get("optional", True)
     properties = spec.get("properties", {})
 
-    annotations: dict[str, Any] = {}
-    defaults: dict[str, Any] = {}
-
-    for prop_name, prop_spec in properties.items():
-        python_type = _resolve_yaml_type(prop_spec)
-        required = (
-            prop_spec.get("required", True) if isinstance(prop_spec, dict) else True
-        )
-
-        if required:
-            annotations[prop_name] = python_type
-        else:
-            annotations[prop_name] = Optional[python_type]
-            defaults[prop_name] = None
+    annotations, defaults = _property_fields(properties)
 
     namespace: dict[str, Any] = {
         "__annotations__": annotations,
@@ -142,20 +131,7 @@ def _build_rel_class(
     source_cardinality = _parse_cardinality(spec.get("source_cardinality"))
     target_cardinality = _parse_cardinality(spec.get("target_cardinality"))
 
-    annotations: dict[str, Any] = {}
-    defaults: dict[str, Any] = {}
-
-    for prop_name, prop_spec in properties.items():
-        python_type = _resolve_yaml_type(prop_spec)
-        required = (
-            prop_spec.get("required", True) if isinstance(prop_spec, dict) else True
-        )
-
-        if required:
-            annotations[prop_name] = python_type
-        else:
-            annotations[prop_name] = Optional[python_type]
-            defaults[prop_name] = None
+    annotations, defaults = _property_fields(properties)
 
     namespace: dict[str, Any] = {
         "__annotations__": annotations,
@@ -173,6 +149,42 @@ def _build_rel_class(
 
     cls = type(label, (RelationshipModel,), namespace)
     return cls
+
+
+def _property_fields(
+    properties: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Read independent semantics; legacy required:false still defaults to None."""
+    annotations: dict[str, Any] = {}
+    defaults: dict[str, Any] = {}
+    for name, spec in properties.items():
+        python_type = _resolve_yaml_type(spec)
+        options = spec if isinstance(spec, dict) else {}
+        if "default_factory" in options:
+            raise ValueError(
+                f"Property {name!r}: YAML does not support default_factory"
+            )
+        required = options.get("required", "default" not in options)
+        nullable = options.get("nullable", not required)
+        if not isinstance(required, bool) or not isinstance(nullable, bool):
+            raise ValueError(
+                f"Property {name!r}: required and nullable must be booleans"
+            )
+        annotations[name] = python_type | None if nullable else python_type
+        if required:
+            if "default" in options:
+                raise ValueError(
+                    f"Property {name!r}: required:true cannot have a default"
+                )
+        elif "default" in options:
+            defaults[name] = options["default"]
+        elif nullable:
+            defaults[name] = None
+        else:
+            raise ValueError(
+                f"Property {name!r}: non-required non-nullable needs a default"
+            )
+    return annotations, defaults
 
 
 def _resolve_yaml_type(prop_spec: Any) -> type:
@@ -274,15 +286,7 @@ def _serialize_node_type(nt: type[NodeModel]) -> dict[str, Any]:
     if not nt.__optional__:
         spec["optional"] = False
 
-    props: dict[str, Any] = {}
-    prop_specs = nt.get_property_specs()
-    for name, info in prop_specs.items():
-        type_name = _reverse_type_map(info.python_type)
-        props[name] = {
-            "type": type_name,
-            "required": info.is_required,
-        }
-    spec["properties"] = props
+    spec["properties"] = _serialize_properties(nt.get_property_specs())
     return spec
 
 
@@ -301,18 +305,30 @@ def _serialize_rel_type(
     spec["source_cardinality"] = _serialize_cardinality(rt.source_cardinality())
     spec["target_cardinality"] = _serialize_cardinality(rt.target_cardinality())
 
-    props: dict[str, Any] = {}
-    prop_specs = rt.get_property_specs()
-    for name, info in prop_specs.items():
-        type_name = _reverse_type_map(info.python_type)
-        props[name] = {
-            "type": type_name,
-            "required": info.is_required,
-        }
+    props = _serialize_properties(rt.get_property_specs())
     if props:
         spec["properties"] = props
 
     return spec
+
+
+def _serialize_properties(specs: dict[str, TypeInfo]) -> dict[str, Any]:
+    """Emit independent field semantics, including literal None defaults."""
+    properties: dict[str, Any] = {}
+    for name, info in specs.items():
+        if info.default_factory is not None:
+            raise ValueError(
+                f"Property {name!r}: YAML does not support default_factory"
+            )
+        options: dict[str, Any] = {
+            "type": _reverse_type_map(info.python_type),
+            "required": info.is_required,
+            "nullable": info.is_nullable,
+        }
+        if info.default is not PydanticUndefined:
+            options["default"] = info.default
+        properties[name] = options
+    return properties
 
 
 def _serialize_cardinality(
