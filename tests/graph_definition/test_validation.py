@@ -544,6 +544,21 @@ def test_ambiguity_diagnostics_are_deterministic_and_actionable(
     )
 
 
+def test_quarantined_reference_with_missing_other_endpoint_names_shapes(
+    overloaded_definition: GraphDefinition,
+) -> None:
+    """Quarantine remains actionable even when no complete endpoint pair exists."""
+    result = validate_data(
+        overloaded_definition,
+        [{"__label__": "Source", "uid": "s", "kind": "node"}] * 2,
+        [{"__label__": "LINK", "__source_uid__": "s", "__target_uid__": "ghost"}],
+    )
+    issue = next(
+        issue for issue in result.errors if issue.code == "AMBIGUOUS_REFERENCE"
+    )
+    assert issue.context.get("shapes") == ["Source:LINK:Other", "Source:LINK:Target"]
+
+
 def test_overloaded_required_sibling_is_missing_in_supplied_batch(
     overloaded_definition: GraphDefinition,
     overloaded_nodes: list[dict[str, Any]],

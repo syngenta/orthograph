@@ -131,6 +131,7 @@ def _unresolved_reference_issues(
     expected: tuple[set[str], set[str]],
     labels_by_uid: dict[NodeIdentity, set[str]],
     quarantined: set[NodeIdentity],
+    shapes: list[type[RelationshipModel]],
 ) -> list[ValidationIssue]:
     """Diagnose dangling, quarantined and wrong-label references with no valid pair."""
     issues: list[ValidationIssue] = []
@@ -159,7 +160,9 @@ def _unresolved_reference_issues(
                     f"{role.capitalize()} node {uid!r}: "
                     f"{code.lower().replace('_', ' ')}"
                     + (
-                        "; correct duplicate node identities in the supplied batch."
+                        "; declared candidates: "
+                        + ", ".join(sorted(shape.rel_key() for shape in shapes))
+                        + "; correct duplicate node identities in the supplied batch."
                         if code == "AMBIGUOUS_REFERENCE"
                         else ""
                     )
@@ -172,6 +175,7 @@ def _unresolved_reference_issues(
                     **(
                         {
                             "reason": "quarantined_identity",
+                            "shapes": sorted(shape.rel_key() for shape in shapes),
                             "remediation": (
                                 "Correct duplicate node identities "
                                 "in the supplied batch."
@@ -1176,7 +1180,7 @@ class GraphValidator:
                 )
                 continue
             for issue in _unresolved_reference_issues(
-                label, src_uid, tgt_uid, expected, labels_by_uid, quarantined
+                label, src_uid, tgt_uid, expected, labels_by_uid, quarantined, shapes
             ):
                 result.add(issue)
         return result, resolved, observed_shapes
