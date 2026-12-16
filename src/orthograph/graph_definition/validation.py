@@ -833,7 +833,7 @@ class GraphValidator:
         result.merge(rel_result)
 
         # Referential integrity + endpoint type checks
-        ref_result, resolved = self._check_referential_integrity(
+        ref_result, resolved, observed_shapes = self._check_referential_integrity(
             rel_records, node_index, quarantined
         )
         result.merge(ref_result)
@@ -843,7 +843,9 @@ class GraphValidator:
         result.merge(card_result)
 
         # Entity presence checks
-        presence_result = self._check_entity_presence(nodes, relationships)
+        presence_result = self._check_entity_presence(
+            nodes, relationships, observed_shapes
+        )
         result.merge(presence_result)
 
         return result
@@ -1064,10 +1066,11 @@ class GraphValidator:
         rel_records: list[_RawRelRecord],
         node_index: dict[NodeIdentity, _IndexedNode],
         quarantined: set[NodeIdentity],
-    ) -> tuple[ValidationResult, list[_RelRecord]]:
-        """Resolve exactly one declared shape and endpoint pair, never first-match."""
+    ) -> tuple[ValidationResult, list[_RelRecord], set[str]]:
+        """Resolve endpoint pairs, tracking presence separately from valid counts."""
         result = ValidationResult()
         resolved: list[_RelRecord] = []
+        observed_shapes: set[str] = set()
         identities = set(node_index) | quarantined
         labels_by_uid: dict[NodeIdentity, set[str]] = defaultdict(set)
         for node_label, uid_type, uid in identities:
@@ -1082,6 +1085,7 @@ class GraphValidator:
             if len(candidates) == 1:
                 shape, source, target = next(iter(candidates))
                 if source not in quarantined and target not in quarantined:
+                    observed_shapes.add(shape.rel_key())
                     if properties_valid and (
                         len(shapes) == 1
                         or _validate_props(
@@ -1114,7 +1118,7 @@ class GraphValidator:
                 label, src_uid, tgt_uid, expected, labels_by_uid, quarantined
             ):
                 result.add(issue)
-        return result, resolved
+        return result, resolved, observed_shapes
 
     # --- Internal: cardinality checks ---
 
@@ -1152,7 +1156,9 @@ class GraphValidator:
         self,
         nodes: Sequence[dict[str, Any] | NodeModel],
         relationships: Sequence[dict[str, Any] | RelationshipModel],
+        observed_shapes: set[str],
     ) -> ValidationResult:
+        """Check required types observed in this batch, not per-node participation."""
         result = ValidationResult()
 
         present_node_labels = _collect_present_labels(nodes, unpack=_unpack_node)
@@ -1171,15 +1177,27 @@ class GraphValidator:
 
         present_rel_labels = _collect_present_labels(relationships, unpack=_unpack_rel)
         for rt in self.graph_definition.relationship_types:
-            if not rt.__optional__ and rt.__label__ not in present_rel_labels:
+            overloaded = (
+                len(self.graph_definition.get_relationship_types_by_label(rt.__label__))
+                > 1
+            )
+            present = (
+                rt.rel_key() in observed_shapes
+                if overloaded
+                else rt.__label__ in present_rel_labels
+            )
+            if not rt.__optional__ and not present:
+                entity_id = rt.rel_key() if overloaded else rt.__label__
                 result.add(
                     ValidationIssue(
                         code="MISSING_REQUIRED_TYPE",
                         severity=Severity.ERROR,
                         entity_type=EntityType.RELATIONSHIP,
-                        entity_id=rt.__label__,
-                        message=f"Required relationship type "
-                        f"'{rt.__label__}' has no instances in data",
+                        entity_id=entity_id,
+                        message=(
+                            f"Required relationship type '{entity_id}' was not "
+                            "observed in the supplied validation batch"
+                        ),
                     )
                 )
 

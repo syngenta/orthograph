@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from pydantic import Field
 
+from orthograph.definition import validate_data
 from orthograph.graph_definition.graph_definition import GraphDefinition
 from orthograph.graph_definition.models import (
     CardinalitySpec,
@@ -497,6 +498,28 @@ def test_relationship_only_overloaded_label_cannot_select_first_shape() -> None:
         ]
     )
     assert [issue.code for issue in result.errors] == ["AMBIGUOUS_REFERENCE"]
+
+
+def test_overloaded_required_sibling_is_missing_in_supplied_batch(
+    overloaded_definition: GraphDefinition,
+    overloaded_nodes: list[dict[str, Any]],
+) -> None:
+    """Observing one required shape does not establish its same-label sibling."""
+    result = validate_data(
+        overloaded_definition,
+        overloaded_nodes,
+        [
+            {
+                "__label__": "LINK",
+                "__source_uid__": "s",
+                "__target_uid__": "t",
+                "weight": 1,
+            }
+        ],
+    )
+    assert [(issue.code, issue.entity_id) for issue in result.errors] == [
+        ("MISSING_REQUIRED_TYPE", "Source:LINK:Other")
+    ]
 
 
 # --- Validate nodes tests ---
