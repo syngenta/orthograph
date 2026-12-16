@@ -97,18 +97,22 @@ endpoint node type has no `uid` property. No error is raised; data is silently l
 
 ### Decision 2 — `__uid_field__` is validated at class-definition time
 
-`NodeModel.__init_subclass__` must check, whenever `__uid_field__` is set in
-`cls.__dict__`, that:
+UID validation uses completed Pydantic `model_fields`, not the early Python
+`__init_subclass__` annotation namespace. The Pydantic completion/subclass hooks
+check the effective UID, including inherited declarations and field overrides:
 
 1. The named field exists in `cls.get_property_specs()`. Failure raises
    `MissingClassVarError` with a message naming the class and the missing field.
 
-2. The named field is not nullable — its `TypeInfo.is_required` must be `True`.
+2. The named field is not nullable — its `TypeInfo.is_nullable` must be `False`.
    Failure raises `MissingClassVarError` with a message explaining that a UID
-   field must be a required (non-optional) property.
+    field must be a non-nullable property. Input requiredness is independent:
+    non-nullable literal-defaulted and factory-backed UIDs are valid declarations.
+    A nullable UID is rejected even when it is required in input. Explicitly
+    setting `__uid_field__ = None` still clears an inherited UID.
 
-These checks run at import time, not at first use. The error is as close to the
-mistake as possible.
+These checks run when Pydantic completes the class fields, normally during import,
+not at first use. Introspection and UID checks never execute default factories.
 
 **Why `MissingClassVarError` and not a new exception type?**
 The existing `MissingClassVarError` semantics cover both cases: the field is
@@ -163,6 +167,22 @@ are not altered. UID declarations remain optional except where existing natural-
 requirements apply; no synthetic/composite keys or broader model validation
 redesign is introduced. ADR-032 absolute partitions and zero-degree checks remain.
 
+### Decision 5 — Independent completed-field semantics (#38)
+
+Both node and relationship property specifications expose the effective annotation,
+concrete database-comparison type, input requiredness, nullability, literal default
+(`PydanticUndefined` when absent), and unevaluated default factory. Inheritance and
+overrides follow Pydantic's final field map; ClassVars/private attributes are not
+graph properties. `get_required_property_names()` now means required **input** names.
+
+`validate_data` remains Pydantic input validation with its existing defaulting and
+#37 raw-identity/cardinality behavior. A defaulted UID declaration does not make an
+omitted raw UID addressable: raw-record `INVALID_UID` handling is unchanged.
+Generated Cypher Params and GQLAlchemy models retain field input semantics; the
+GQLAlchemy generated constructor guards omitted required fields before the vendor
+can insert `None`. YAML preserves supported literal defaults but rejects factories
+without evaluating or importing them.
+
 ## Consequences
 
 ### Positive
@@ -204,7 +224,7 @@ three independent tasks:
 
 | Task | File | Change |
 |------|------|--------|
-| E29.T1 | `src/orthograph/graph_definition/models.py` | Add definition-time validation to `NodeModel.__init_subclass__` |
+| E29.T1 / #38 | `src/orthograph/graph_definition/models.py` | Validate UID using completed Pydantic fields |
 | E29.T2 | `src/orthograph/cypher/generator.py` | Replace `or "uid"` fallback with `_require_uid` calls |
 | E29.T3 | This ADR + `planning/overview.md` | Documentation only (already done) |
 
@@ -236,6 +256,6 @@ use case requires it.
 - ADR-008: Cypher Identifier Safety (model guard + grammar guard)
 - ADR-015: Declared/Observed Mirror (natural-key-only rationale)
 - Epic E29: `.agentic/planning/active_epics/E29_uid_field_hardening.md`
-- `src/orthograph/graph_definition/models.py` — `NodeModel.__init_subclass__` (T1)
+- `src/orthograph/graph_definition/models.py` — Pydantic completion/subclass hooks (T1, #38)
 - `src/orthograph/graph_definition/exceptions.py` — `MissingClassVarError`, `MissingUidFieldError`
 - `src/orthograph/cypher/generator.py` — `_rel_query`, `_require_uid` (T2)

@@ -3,6 +3,7 @@
 from typing import Optional
 
 import pytest
+from pydantic import ConfigDict, Field, ValidationError
 
 from orthograph.cypher.base_models import (
     TypedCypherReadQueryModel,
@@ -21,6 +22,140 @@ from orthograph.graph_definition.models import NodeModel, RelationshipModel
 from orthograph.query.base_models import Backend
 from orthograph.query.catalogue import QueryCatalogue
 from tests.fixtures.conftest import ActedIn, City, Directed, LivesIn, Movie, Person
+
+
+def _completed_fields_node() -> tuple[type[NodeModel], list[str]]:
+    """Build a defaulted UID node and record actual factory execution."""
+    calls: list[str] = []
+
+    def make_uid() -> str:
+        """Record instance defaulting only."""
+        calls.append("uid")
+        return "generated"
+
+    class Item(NodeModel):
+        __label__ = "Item"
+        __uid_field__ = "uid"
+        uid: str = Field(default_factory=make_uid)
+        nullable_required: str | None
+        nullable_default: str | None = None
+        defaulted: int = 5
+        generic: list[str] = Field(default_factory=list)
+        mixed: str | int
+
+    return Item, calls
+
+
+@pytest.mark.parametrize("method", ["create_query", "merge_query"])
+def test_generated_params_do_not_execute_factories(method: str) -> None:
+    """Creating either typed query leaves default factories unevaluated."""
+    model, calls = _completed_fields_node()
+    definition = GraphDefinition(
+        name="semantics", node_types=[model], relationship_types=[]
+    )
+    getattr(CypherGenerator(definition), method)(model)
+    assert calls == []
+
+
+@pytest.mark.parametrize("method", ["create_query", "merge_query"])
+@pytest.mark.parametrize(
+    "name",
+    ["uid", "nullable_required", "nullable_default", "defaulted", "generic", "mixed"],
+)
+@pytest.mark.parametrize(
+    "aspect", ["annotation", "is_required", "default", "default_factory"]
+)
+def test_generated_params_preserve_completed_field_semantics(
+    method: str, name: str, aspect: str
+) -> None:
+    """Each create/merge parameter retains its individual completed field metadata."""
+    model, _ = _completed_fields_node()
+    generator = CypherGenerator(
+        GraphDefinition(name="semantics", node_types=[model], relationship_types=[])
+    )
+    query = getattr(generator, method)(model)
+    actual: object
+    expected: object
+    if aspect == "is_required":
+        actual = query.params_schema.model_fields[name].is_required()
+        expected = model.model_fields[name].is_required()
+    else:
+        actual = getattr(query.params_schema.model_fields[name], aspect)
+        expected = getattr(model.model_fields[name], aspect)
+    assert actual == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("nullable_required", None), ("defaulted", 5), ("values", [])],
+)
+@pytest.mark.parametrize(
+    ("data", "valid"),
+    [
+        ({}, False),
+        ({"nullable_required": None}, True),
+        ({"nullable_required": None, "defaulted": None}, False),
+        ({"nullable_required": None, "values": ["wrong"]}, False),
+    ],
+)
+def test_generated_params_validate_independent_field_semantics(
+    data: dict[str, object], valid: bool, name: str, expected: object
+) -> None:
+    """Generated models require nullable inputs and enforce defaulted field types."""
+
+    class Item(NodeModel):
+        __label__ = "Item"
+        nullable_required: str | None
+        defaulted: int = 5
+        values: list[int] = Field(default_factory=list)
+
+    generator = CypherGenerator(
+        GraphDefinition(name="semantics", node_types=[Item], relationship_types=[])
+    )
+    params = generator.create_query(Item).params_schema
+    if valid:
+        assert params.model_validate(data).model_dump()[name] == expected
+    else:
+        with pytest.raises(ValidationError):
+            params.model_validate(data)
+
+
+@pytest.mark.parametrize("method", ["create_query", "merge_query"])
+@pytest.mark.parametrize(
+    ("config", "data", "valid"),
+    [
+        ({"populate_by_name": True}, {"value": None}, True),
+        ({"validate_by_name": True}, {"value": None}, True),
+        ({"validate_by_alias": False}, {"value": None}, True),
+        ({"validate_by_alias": False}, {"external": None}, False),
+        ({"validate_by_name": False}, {"value": None}, False),
+        ({"validate_by_name": False}, {"external": None}, True),
+    ],
+)
+def test_generated_params_preserve_source_input_names(
+    method: str, config: ConfigDict, data: dict[str, object], valid: bool
+) -> None:
+    """Typed query parameters honor inherited source alias and name settings."""
+
+    class Parent(NodeModel):
+        model_config = config
+        __label__ = "Parent"
+
+    class Item(Parent):
+        __label__ = "Item"
+        __uid_field__ = "uid"
+        uid: str = "item"
+        value: str | None = Field(alias="external")
+
+    generator = CypherGenerator(
+        GraphDefinition(name="names", node_types=[Item], relationship_types=[])
+    )
+    params = getattr(generator, method)(Item).params_schema
+    if valid:
+        assert params.model_validate(data).value == Item.model_validate(data).value
+    else:
+        with pytest.raises(ValidationError, match="Field required"):
+            params.model_validate(data)
 
 
 # --- Fixtures ---

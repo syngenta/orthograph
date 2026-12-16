@@ -36,7 +36,7 @@ from orthograph.backends import loader
 def available() -> list[str]:
     """Return the wired backends whose dependencies are installed.
 
-    A subset of :func:`loader.backend_names`; the strings here name the
+    A subset of the internal backend wiring table; the strings here name the
     inspectable/executable backends behind ``profile`` / ``execution``.
 
     Examples
@@ -53,8 +53,8 @@ def available() -> list[str]:
 def is_available(backend: str) -> bool:
     """Return True if ``backend``'s dependencies are installed.
 
-    Unknown names return ``False`` (delegates to
-    :func:`dependencies.is_available`).
+    Unknown names return ``False``. Availability is determined by the internal
+    optional-dependency probe.
 
     Examples
     --------

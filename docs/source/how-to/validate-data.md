@@ -81,8 +81,24 @@ structured error handling.
 
 ## UID identity and endpoint resolution
 
+### Input fields are not stored-property constraints
+
+`value: str | None` still requires a value in input; explicit `None` is accepted.
+`value: str = "ready"` may be omitted in input but does not accept explicit `None`.
+Literal defaults and `Field(default_factory=...)` are applied by normal Pydantic
+instance validation, not metadata inspection. The same rules hold on relationships
+and inherited/overridden fields. `validate_data` retains this input-defaulting
+behavior; it does not become a stored-schema presence check.
+
+In profile-to-definition comparisons, presence/completeness and constraint checks
+instead depend on non-nullability. A default does not make a stored property
+nullable. See {ref}`field-semantics`.
+
 Declare `__uid_field__` when a node must be addressable. It must name an existing,
 non-nullable property: no implicit, synthetic or composite key is generated.
+Non-nullable defaulted/factory-backed UID declarations are allowed. An omitted
+raw-record UID remains invalid for identity extraction even when the field has a
+default; pass the UID explicitly or pass a validated model instance.
 Nodes without a UID declaration still receive ordinary property validation.
 
 In-memory identity is the raw **(label, exact runtime type, value)** tuple.

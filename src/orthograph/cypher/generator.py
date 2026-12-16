@@ -25,9 +25,10 @@ Two output shapes:
     before the instance is returned.
 """
 
+from copy import copy
 from typing import Any, cast
 
-from pydantic import BaseModel, create_model
+from pydantic import BaseModel, ConfigDict, create_model
 
 from orthograph.cypher.base_models import (
     TypedCypherReadQueryModel,
@@ -419,11 +420,16 @@ def _params_model(
             )
         validate_identifier(name, kind="property key")
         info = specs[name]
-        if info.is_required:
-            fields[name] = (info.python_type, ...)
-        else:
-            fields[name] = (info.python_type | None, info.default)
-    return create_model(f"{label}Params", **fields)
+        fields[name] = (info.annotation, copy(node_type.model_fields[name]))
+    config = cast(
+        ConfigDict,
+        {
+            key: value
+            for key, value in node_type.model_config.items()
+            if key in {"populate_by_name", "validate_by_name", "validate_by_alias"}
+        },
+    )
+    return create_model(f"{label}Params", __config__=config, **fields)
 
 
 def _read_query(

@@ -13,6 +13,8 @@ Coverage per spec:
 
 from typing import Any, Optional
 
+import pytest
+
 from orthograph.comparison.engine import compare_definitions, compare_profiles
 from orthograph.diagnostics.classification import Severity
 from orthograph.graph_definition.graph_definition import GraphDefinition
@@ -27,6 +29,71 @@ from orthograph.graph_profile.models import (
     PropertyProfile,
     RelationshipTypeProfile,
 )
+
+
+@pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    ("attribute", "expected"),
+    [("code", "PROPERTY_TYPE_CHANGED"), ("severity", Severity.INFO)],
+)
+@pytest.mark.parametrize(
+    ("left_annotation", "right_annotation", "left_default", "right_default", "changed"),
+    [
+        (str, str | None, ..., ..., True),
+        (list[str], list[int], ..., ..., True),
+        (dict[str, int], dict[str, str], ..., ..., True),
+        (str | int, str | float, ..., ..., True),
+        (str | int | None, str | int, ..., ..., True),
+        (str, str, ..., "ready", False),
+        (str | None, str | None, ..., None, False),
+    ],
+)
+def test_definition_field_drift_compares_annotations_not_defaults(
+    base: type[NodeModel] | type[RelationshipModel],
+    left_annotation: Any,
+    right_annotation: Any,
+    left_default: Any,
+    right_default: Any,
+    changed: bool,
+    reverse: bool,
+    attribute: str,
+    expected: object,
+) -> None:
+    """Both directions report annotation drift, never input default drift."""
+    definitions = []
+    for annotation, default in [
+        (left_annotation, left_default),
+        (right_annotation, right_default),
+    ]:
+        entity = type(
+            "Item",
+            (base,),
+            {
+                "__label__": "Item",
+                "__source_label__": "Endpoint",
+                "__target_label__": "Endpoint",
+                "__annotations__": {"value": annotation},
+                "value": default,
+            },
+        )
+
+        class Endpoint(NodeModel):
+            __label__ = "Endpoint"
+
+        definitions.append(
+            GraphDefinition(
+                name="semantics",
+                node_types=[entity] if base is NodeModel else [Endpoint],
+                relationship_types=[entity] if base is RelationshipModel else [],
+            )
+        )
+    if reverse:
+        definitions.reverse()
+    result = compare_definitions(definitions[0], definitions[1])
+    assert [getattr(issue, attribute) for issue in result.issues] == (
+        [expected] if changed else []
+    )
 
 
 # ---------------------------------------------------------------------------

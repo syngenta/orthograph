@@ -1,8 +1,9 @@
 """Shared node/relationship classes and pytest fixtures for graph_definition tests."""
 
-from typing import Optional
+from typing import Any, Optional, cast
 
 import pytest
+from pydantic import Field, create_model
 
 from orthograph.graph_definition.graph_definition import GraphDefinition
 from orthograph.graph_definition.models import (
@@ -11,6 +12,44 @@ from orthograph.graph_definition.models import (
     NodeModel,
     RelationshipModel,
 )
+
+
+@pytest.fixture(params=[NodeModel, RelationshipModel])
+def field_semantics_model(
+    request: pytest.FixtureRequest,
+) -> tuple[type[NodeModel] | type[RelationshipModel], list[str]]:
+    """Supply inherited fields and unevaluated factories for both model kinds."""
+    calls: list[str] = []
+
+    def make_value() -> str:
+        """Record actual instance defaulting, never metadata inspection."""
+        calls.append("factory")
+        return "generated"
+
+    parent = type(
+        "SemanticsParent",
+        (request.param,),
+        {
+            "__label__": "Item",
+            "__source_label__": "Item",
+            "__target_label__": "Item",
+            "__annotations__": {"inherited": int, "overridden": str | None},
+            "overridden": None,
+        },
+    )
+    model: Any = create_model(
+        "SemanticsChild",
+        __base__=parent,
+        overridden=(str, "ready"),
+        nullable_required=(str | None, ...),
+        nullable_default=(str | None, None),
+        factory_value=(str, Field(default_factory=make_value)),
+        generic=(list[str], Field(default_factory=list)),
+        mapping=(dict[str, int], Field(default_factory=dict)),
+        union=(str | int | None, None),
+        anything=(Any, ...),
+    )
+    return cast(type[NodeModel] | type[RelationshipModel], model), calls
 
 
 class IdentitySource(NodeModel):

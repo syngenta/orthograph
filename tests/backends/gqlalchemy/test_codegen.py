@@ -1,8 +1,6 @@
 """Tests for gqlalchemy extension codegen module."""
 
-from __future__ import annotations
-
-from typing import Optional
+from typing import Any, Optional, cast
 
 import pydantic
 import pytest
@@ -19,9 +17,315 @@ from orthograph.graph_definition.models import (
 )
 
 
+def _generate_model(
+    model: type[NodeModel] | type[RelationshipModel],
+) -> type[pydantic.BaseModel]:
+    """Generate one model with valid relationship endpoints when needed."""
+
+    class Endpoint(NodeModel):
+        __label__ = "Endpoint"
+
+    if issubclass(model, NodeModel):
+        definition = GraphDefinition(
+            name="semantics", node_types=[model], relationship_types=[]
+        )
+        schema = generate_gqlalchemy_classes(definition)
+        return cast(type[pydantic.BaseModel], schema.get_node_class(model.__label__))
+    definition = GraphDefinition(
+        name="semantics", node_types=[Endpoint], relationship_types=[model]
+    )
+    schema = generate_gqlalchemy_classes(definition)
+    return cast(type[pydantic.BaseModel], schema.get_rel_class(model.__label__))
+
+
+@pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+@pytest.mark.parametrize(
+    ("field", "data"),
+    [
+        (pydantic.Field(alias="external"), {"external": "ready"}),
+        (pydantic.Field(validation_alias="external"), {"external": "ready"}),
+        (
+            pydantic.Field(validation_alias=pydantic.AliasChoices("first", "second")),
+            {"second": "ready"},
+        ),
+        (
+            pydantic.Field(validation_alias=pydantic.AliasPath("payload", 0)),
+            {"payload": ["ready"]},
+        ),
+        (
+            pydantic.Field(
+                validation_alias=pydantic.AliasChoices(
+                    "external", pydantic.AliasPath("payload", "value")
+                )
+            ),
+            {"payload": {"value": "ready"}},
+        ),
+        (pydantic.Field(alias="external"), {"external": None}),
+        (pydantic.Field(alias=""), {"": "ready"}),
+    ],
+)
+def test_generated_models_accept_required_field_aliases(
+    base: type[NodeModel] | type[RelationshipModel],
+    field: Any,
+    data: dict[str, object],
+) -> None:
+    """Accepted aliases satisfy required input guards for both generated model kinds."""
+    model: Any = type(
+        "AliasedItem",
+        (base,),
+        {
+            "__label__": "AliasedItem",
+            "__source_label__": "Endpoint",
+            "__target_label__": "Endpoint",
+            "__annotations__": {"value": str | None},
+            "value": field,
+        },
+    )
+    generated = _generate_model(model)
+    assert (
+        getattr(generated.model_validate(data), "value")
+        == model.model_validate(data).value
+    )
+
+
+@pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+@pytest.mark.parametrize(
+    ("field", "data"),
+    [
+        (pydantic.Field(alias="external"), {}),
+        (pydantic.Field(validation_alias="external"), {"value": None}),
+        (
+            pydantic.Field(validation_alias=pydantic.AliasChoices("first", "second")),
+            {},
+        ),
+        (
+            pydantic.Field(validation_alias=pydantic.AliasPath("payload", 0)),
+            {"payload": []},
+        ),
+        (
+            pydantic.Field(validation_alias=pydantic.AliasPath("payload", "value")),
+            {"payload": {}},
+        ),
+        (pydantic.Field(serialization_alias="external"), {"external": None}),
+        (
+            pydantic.Field(alias="external", validation_alias="accepted"),
+            {"external": None},
+        ),
+    ],
+)
+def test_generated_models_reject_missing_aliased_inputs(
+    base: type[NodeModel] | type[RelationshipModel],
+    field: Any,
+    data: dict[str, object],
+) -> None:
+    """Incomplete paths and unaccepted names cannot satisfy required nullable input."""
+    model = type(
+        "MissingAliasedItem",
+        (base,),
+        {
+            "__label__": "MissingAliasedItem",
+            "__source_label__": "Endpoint",
+            "__target_label__": "Endpoint",
+            "__annotations__": {"value": str | None},
+            "value": field,
+        },
+    )
+    generated = _generate_model(model)
+    with pytest.raises(pydantic.ValidationError, match="Field required"):
+        generated.model_validate(data)
+
+
+@pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+@pytest.mark.parametrize(
+    ("config", "data", "valid"),
+    [
+        ({"validate_by_name": True}, {"value": None}, True),
+        ({"populate_by_name": True}, {"value": None}, True),
+        (
+            {"validate_by_alias": False, "validate_by_name": True},
+            {"value": None},
+            True,
+        ),
+        (
+            {"validate_by_alias": False, "validate_by_name": True},
+            {"external": None},
+            False,
+        ),
+        ({"validate_by_name": False}, {"value": None}, False),
+        ({"validate_by_name": False}, {"external": None}, True),
+        ({"validate_by_alias": False}, {"value": None}, True),
+        ({"validate_by_alias": False}, {"external": None}, False),
+    ],
+)
+def test_generated_input_guard_respects_accepted_name_settings(
+    base: type[NodeModel] | type[RelationshipModel],
+    config: dict[str, bool],
+    data: dict[str, object],
+    valid: bool,
+) -> None:
+    """Generation preserves inherited source settings for accepted names and aliases."""
+    parent = type(
+        "ConfiguredParent",
+        (base,),
+        {
+            "model_config": config,
+            "__label__": "Parent",
+            "__source_label__": "Endpoint",
+            "__target_label__": "Endpoint",
+        },
+    )
+    model: Any = type(
+        "ConfiguredItem",
+        (parent,),
+        {
+            "__label__": "ConfiguredItem",
+            "__source_label__": "Endpoint",
+            "__target_label__": "Endpoint",
+            "__annotations__": {"value": str | None},
+            "value": pydantic.Field(alias="external"),
+        },
+    )
+    generated = _generate_model(model)
+    if valid:
+        assert getattr(generated.model_validate(data), "value") == getattr(
+            model.model_validate(data), "value"
+        )
+    else:
+        with pytest.raises(pydantic.ValidationError, match="Field required"):
+            generated.model_validate(data)
+
+
+def _completed_fields_model(
+    base: type[NodeModel] | type[RelationshipModel],
+) -> tuple[type[NodeModel] | type[RelationshipModel], list[str]]:
+    """Build completed fields with a recorder for actual factory execution."""
+    calls: list[str] = []
+
+    def make_value() -> str:
+        """Record actual instance defaulting only."""
+        calls.append("factory")
+        return "generated"
+
+    model: Any = type(
+        "Item",
+        (base,),
+        {
+            "__label__": "Item",
+            "__source_label__": "Endpoint",
+            "__target_label__": "Endpoint",
+            "__annotations__": {
+                "nullable_required": str | None,
+                "nullable_default": str | None,
+                "defaulted": int,
+                "factory_value": str,
+                "generic": list[str],
+                "mixed": str | int,
+            },
+            "nullable_default": None,
+            "defaulted": 5,
+            "factory_value": pydantic.Field(default_factory=make_value),
+            "generic": pydantic.Field(default_factory=list),
+        },
+    )
+
+    return model, calls
+
+
+@pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+def test_generated_models_do_not_execute_factories(
+    base: type[NodeModel] | type[RelationshipModel],
+) -> None:
+    """Generating node and relationship classes leaves factories unevaluated."""
+    model, calls = _completed_fields_model(base)
+    _generate_model(model)
+    assert calls == []
+
+
+@pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "nullable_required",
+        "nullable_default",
+        "defaulted",
+        "factory_value",
+        "generic",
+        "mixed",
+    ],
+)
+@pytest.mark.parametrize(
+    "aspect", ["annotation", "is_required", "default_factory", "default"]
+)
+def test_generated_models_preserve_completed_fields(
+    base: type[NodeModel] | type[RelationshipModel],
+    name: str,
+    aspect: str,
+) -> None:
+    """Each generated field retains its individual completed Pydantic metadata."""
+    model, _ = _completed_fields_model(base)
+    generated = _generate_model(model)
+    actual: Any
+    expected: Any
+    if aspect == "is_required":
+        actual = generated.model_fields[name].is_required()
+        expected = model.model_fields[name].is_required()
+    else:
+        actual = getattr(generated.model_fields[name], aspect)
+        expected = getattr(model.model_fields[name], aspect)
+    assert actual == expected
+
+
 # ---------------------------------------------------------------------------
 # Test model definitions (local to this test module)
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("nullable_required", None), ("defaulted", 5), ("values", [])],
+)
+@pytest.mark.parametrize(
+    ("data", "valid"),
+    [
+        ({}, False),
+        ({"nullable_required": None}, True),
+        ({"nullable_required": None, "defaulted": None}, False),
+        ({"nullable_required": None, "values": ["wrong"]}, False),
+    ],
+)
+def test_generated_models_validate_independent_semantics(
+    base: type[NodeModel] | type[RelationshipModel],
+    data: dict[str, object],
+    valid: bool,
+    name: str,
+    expected: object,
+) -> None:
+    """Generated models require nullable inputs and validate non-nullable defaults."""
+    model: Any = type(
+        "Item",
+        (base,),
+        {
+            "__label__": "Item",
+            "__source_label__": "Endpoint",
+            "__target_label__": "Endpoint",
+            "__annotations__": {
+                "nullable_required": str | None,
+                "defaulted": int,
+                "values": list[int],
+            },
+            "defaulted": 5,
+            "values": pydantic.Field(default_factory=list),
+        },
+    )
+
+    generated = _generate_model(model)
+    if valid:
+        instance = generated.model_validate(data).model_dump()
+        assert instance[name] == expected
+    else:
+        with pytest.raises(pydantic.ValidationError):
+            generated.model_validate(data)
 
 
 class PersonNode(NodeModel):

@@ -1,8 +1,10 @@
 """Tests for orthograph.visualization.text."""
 
 from datetime import datetime
+from typing import Any
 
 import pytest
+from pydantic import Field
 
 from orthograph.diagnostics.classification import EntityType, Severity
 from orthograph.diagnostics.result import ValidationIssue, ValidationResult
@@ -27,6 +29,57 @@ from orthograph.graph_profile.models import (
 )
 from orthograph.visualization.text import model_to_text, profile_to_text, result_to_text
 from tests.fixtures.conftest import ActedIn, City, LivesIn, Movie, Person
+
+
+@pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("required", "required: str (required input, non-nullable)"),
+        ("nullable", "nullable: str (required input, nullable)"),
+        ("defaulted", "defaulted: str (defaulted input, non-nullable) = 'ready'"),
+        ("optional", "optional: str (defaulted input, nullable) = None"),
+        ("factory", "factory: str (defaulted input, non-nullable) = <factory>"),
+    ],
+)
+def test_text_renders_independent_field_semantics(
+    base: type[NodeModel] | type[RelationshipModel], name: str, expected: str
+) -> None:
+    """Text separates input requirements and nullability without running factories."""
+
+    def forbidden_factory() -> str:
+        """Fail if rendering materializes a default."""
+        raise AssertionError("factory executed")
+
+    model: Any = type(
+        "Item",
+        (base,),
+        {
+            "__label__": "Item",
+            "__source_label__": "Endpoint",
+            "__target_label__": "Endpoint",
+            "__annotations__": {
+                "required": str,
+                "nullable": str | None,
+                "defaulted": str,
+                "optional": str | None,
+                "factory": str,
+            },
+            "defaulted": "ready",
+            "optional": None,
+            "factory": Field(default_factory=forbidden_factory),
+        },
+    )
+
+    class Endpoint(NodeModel):
+        __label__ = "Endpoint"
+
+    graph = GraphDefinition(
+        name=name,
+        node_types=[model] if base is NodeModel else [Endpoint],
+        relationship_types=[model] if base is RelationshipModel else [],
+    )
+    assert expected in model_to_text(graph)
 
 
 # --- Model definitions ---
@@ -157,11 +210,20 @@ def test_model_to_text_node_types(graph_definition: GraphDefinition) -> None:
     assert "Movie" in text
 
 
-def test_model_to_text_properties(graph_definition: GraphDefinition) -> None:
+@pytest.mark.parametrize(
+    "expected",
+    [
+        "name: str (required input, non-nullable) [UID]",
+        "age: int (required input, non-nullable)",
+        "email: str (defaulted input, nullable) = None",
+    ],
+)
+def test_model_to_text_properties(
+    graph_definition: GraphDefinition, expected: str
+) -> None:
+    """Each property independently renders its input and stored-value semantics."""
     text = model_to_text(graph_definition)
-    assert "name: str (required) [UID]" in text
-    assert "age: int (required)" in text
-    assert "email: str (optional)" in text
+    assert expected in text
 
 
 def test_model_to_text_uid_marked(graph_definition: GraphDefinition) -> None:

@@ -26,6 +26,8 @@ docs/build/
 docs/source/reference/generated/*rst
 # notebooks/ under source is a symlink (Linux) or copy (Windows) — never committed
 docs/source/notebooks/
+# Match the transient notebook link itself, not only directory contents.
+/docs/source/notebooks
 docs/jupyter_execute/notebooks/
 
 # managing secrets

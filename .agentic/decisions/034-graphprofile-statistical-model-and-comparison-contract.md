@@ -199,6 +199,19 @@ the *type* is the contract check; the *count* is not.
 This ADR is the authority for **what enters each comparison**. E45 implements the
 node/property/constraint/value rows; E41 implements the cardinality rows.
 
+**Field-semantics amendment (#38):** “declared-required” in stored-property
+presence, completeness and constraint checks means **non-nullable**
+(`not TypeInfo.is_nullable`), not Pydantic input requiredness. A non-nullable field
+with a literal/factory default still demands stored presence; a required-nullable
+input does not. Missing-property ERROR, incomplete-property WARNING and existing
+constraint codes/severities are unchanged. Entity optionality and cardinality are
+independent of these field dimensions.
+
+Definition↔definition `PROPERTY_TYPE_CHANGED` (INFO) compares the effective full
+annotation (including generic arguments and union members) and nullability.
+Literal-default, default-factory and input-requiredness drift produce no new
+findings. Profile↔profile type/statistical comparisons remain unchanged.
+
 > **Amended by ADR-037 (E50).** The **rel-type list** row is now keyed by the identity
 > triple `(source_label, label, target_label)` (a `RelTypeKey` string), not the bare
 > label. Consequently a declared-vs-observed **endpoint difference** is a different
@@ -301,6 +314,107 @@ corresponding `*_UNVERIFIABLE` (INFO), never a false verdict (§2).
 ---
 
 ## Cross-references
+
+### #38 documentation, configuration and contributor-guidance audit
+
+- Reviewed the product requirements and routing table; no product constraint or
+  identity/cardinality change is needed. ADR-019 records the completed-field/UID
+  contract; this ADR records stored-property and definition-drift semantics.
+- Updated the public reference, architecture/comparison explanations, validation
+  how-to and canonical optionality notebook. Other public examples declaring
+  `Optional[T] = None` or plain required fields remain correct.
+- Reviewed `.opencode/project.json`, `pyproject.toml`, `.pre-commit-config.yaml`,
+  `.readthedocs.yaml`, Sphinx `docs/source/conf.py`, `CONTRIBUTING.md`, README and
+  global coding standards. No field-semantics runner, public export or contributor
+  workflow change is required. The existing `pydantic>=2.0` dependency range is
+  retained: the Pydantic subclass hook supports completed-field UID validation on
+  versions predating the newer completion hook; no environment operation is needed.
+- Existing optional IPython display import is unchanged; rendering changes do not
+  add eager optional dependencies. Historical planning/decision descriptions are
+  not rewritten as part of this field-semantics amendment.
+- Strict documentation QA found missing autosummary stubs and consequent API
+  cross-reference warnings in the existing documentation setup. The first run
+  reported 113 warnings, including two newly added section-link warnings fixed by
+  an explicit MyST label. A zero-warning build may require documentation
+  configuration/generated-reference changes outside the #38 allowlist; that work
+  is not silently included or suppressed. Evidence is retained in
+  `C:/Users/u776341/AppData/Local/Temp/opencode/38-docs.log`.
+- The approved documentation-only follow-up preserves all eight autosummary
+  groups, their 90 symbols and generated toctrees. A class template now emits
+  actual method/attribute documentation and anchors; Sphinx regenerates the
+  ignored, disposable stubs rather than relying on manual edits. Configuration
+  enables the bundled Google-docstring parser and intersphinx, and resolves known
+  public aliases and class-relative references only to existing Python-domain
+  targets. No warning-ignore setting, strictness, QA script or dependency changes
+  were made. Runner, contributor guidance and product constraints need no update.
+- Strict QA remains blocked: Python, Pydantic, NetworkX and Neo4j inventories all
+  fail certificate verification (`Basic Constraints of CA cert not marked
+  critical`). Rendering previously undocumented inherited members also exposes
+  unresolved Pydantic aliases (`IncEx`, `MappingNamespace`, `AbstractSetIntStr`,
+  `MappingIntStrAny`, `DeprecatedParseProtocol`), malformed Literal references,
+  and 21 `BaseModel.model_json_schema` docstring bullet-list warnings. These are
+  not suppressed or assigned speculative targets. The final build reports 2210
+  warnings; evidence and invocation receipt are retained under
+  `C:/Users/u776341/AppData/Local/Temp/opencode/qa-docs-2be8980680574676a8d1df6989433880/`.
+  No green documentation commit or push is permitted while this build fails.
+- The continued strict-docs repair restricts member expansion to declarations
+  owned by Orthograph (including inherited project members), rather than
+  duplicating third-party Pydantic internals. Project-defined subclass/hash hooks
+  retain their own documentation anchors. The template context contains only
+  serializable member names, avoiding Sphinx's configuration-cache warning.
+  All original API groups and symbols remain. The latest **live** strict build
+  reports 177 warnings, with inherited Pydantic aliases, malformed Literal
+  references and Pydantic bullet warnings eliminated. Evidence is retained in
+  `C:/Users/u776341/AppData/Local/Temp/opencode/qa-docs-17c77e59fee4433a9879d72b1a7775a0/`.
+  Four inventory TLS verification failures remain. The prepared `qa-docs` script
+  offers no trusted-certificate configuration; no local inventories exist in the
+  repository. Its supported offline wrapper still rejects inventory requests and
+  fails on every network attempt; no offline success is claimed.
+- Remaining project references include undocumented return/parameter types,
+  generic type variables, and malformed `dict[str` targets. In particular,
+  `src/orthograph/discovery.py` links to internal `loader.backend_names` and
+  `dependencies.is_available` as though they had public API reference pages.
+  Correcting those docstrings without expanding the public reference into an
+  internal-module catalogue requires explicit additional path authorization.
+  Strict docs remain a blocking gate; no commit, push or PR is made on this result.
+- Confirmed `docs/source/notebooks` is the transient Sphinx-created symbolic link
+  to the canonical root `notebooks/` directory. The existing directory-only
+  `.gitignore` rule did not ignore the link itself. Added the exact anchored
+  `/docs/source/notebooks` rule and verified it with `git check-ignore -v`;
+  generated reference `.rst` files retain their existing ignore rule. Canonical
+  notebooks are neither copied nor moved, and cleanup removes only the verified
+  link, never its target.
+
+### Trusted intersphinx documentation inputs (#38 follow-up)
+
+The four inventories below were acquired on 2026-12-16 from official HTTPS
+documentation endpoints using PowerShell `Invoke-WebRequest` with successful
+default system-trust certificate verification. No TLS bypass, certificate-store,
+dependency, runner or QA-environment change was used. The downloaded bytes are
+tracked as documentation inputs under `docs/source/_intersphinx/`; Sphinx uses
+standard local inventory references while retaining the official documentation
+URLs as link bases. Refresh by downloading from the same official HTTPS endpoints
+with certificate verification enabled and recording the new SHA-256 hashes here.
+
+| Asset | Official source URL | SHA-256 |
+|---|---|---|
+| `python.inv` | https://docs.python.org/3/objects.inv | `337873dbe69a9371302ae25704889b22e0c18e5075e9a1ece83b7f928948254d` |
+| `pydantic.inv` | https://docs.pydantic.dev/latest/objects.inv | `17a2968495dd42c936f329120ebde5c8bd7571dc9455b7adc81be68b1181c35f` |
+| `networkx.inv` | https://networkx.org/documentation/stable/objects.inv | `eb8e30da6fb9d7d6a95453857985dd1275d996e1bd70fcbc2827042f07f84aeb` |
+| `neo4j.inv` | https://neo4j.com/docs/api/python-driver/current/objects.inv | `6d3acb43be14f37bceefb33231d57adc5eb9c9bc66447c7e47f750c3982e3697` |
+
+The strict follow-up build now succeeds with zero Sphinx warnings:
+`C:/Users/u776341/AppData/Local/Temp/opencode/qa-docs-2182664cf0e14d36bd52c8fd6a925cd1/`.
+The earlier failures above remain historical evidence, not current blockers.
+Supporting types used by public signatures now have real reference anchors;
+explicit alias resolution reaches only documented project or official inventory
+targets. Generic type variables are documented as data. Sphinx's standard
+`autodoc_typehints = "description"` renders complete parameter/return types in
+description fields instead of malformed constructor-signature fragments such as
+`dict[str`; annotation information is retained, not ignored. The discovery
+docstring correction describes internal wiring/probing without inventing public
+internal-function links. Public API groups, canonical notebook locations and
+strict warning/error settings are unchanged.
 
 - ADR-030: per-pair observed statistics (amended — the field now sits on `BoundedDistribution`)
 - ADR-039: self-describing, name-aware partition key (amends §3/§7 — field → `list[PartitionedCardinalityRow]`, key carries names)

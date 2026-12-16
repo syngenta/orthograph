@@ -12,12 +12,12 @@ to it by name.
 """
 
 import enum
-import inspect
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any, ClassVar, cast, get_type_hints
+from typing import Any, ClassVar
 
 from pydantic import BaseModel, model_validator
+from pydantic.fields import FieldInfo
 
 from orthograph.graph_definition.exceptions import (
     AmbiguousCardinalityError,
@@ -48,51 +48,13 @@ def _assert_classvar_defined(cls: type, name: str, base: type) -> None:
     raise MissingClassVarError(f"{cls.__name__} must define {name} class variable")
 
 
-def _resolve_uid_field_to_validate(cls: "type[NodeModel]") -> str | None:
-    """Return the uid-field name that should be validated for *cls*, or ``None``.
-
-    There are three cases:
-
-    1. **Explicitly declared on this class** — ``__uid_field__`` is in
-       ``cls.__dict__``.  The value is used directly (``None`` means the
-       subclass intentionally clears an inherited UID, so we skip validation).
-
-    2. **Inherited UID with re-annotated field** — the subclass does *not*
-       redeclare ``__uid_field__`` but re-annotates the property the parent
-       designated as the UID.  Without this check a child could silently
-       weaken a required UID field to ``str | None`` and bypass the guard.
-
-    3. **Everything else** — no uid field applies to this class, return ``None``.
-    """
-    if "__uid_field__" in cls.__dict__:
-        # Case 1: explicitly set on this class (may be None to clear an inherited UID).
-        return cast("str | None", cls.__dict__["__uid_field__"])
-
-    # Case 2: not declared here — check for the inheritance-gap scenario.
-    inherited = cls.__uid_field__
-    # Use inspect.get_annotations so that:
-    #   • Only the class's *own* annotations are returned (not inherited ones).
-    #   • Deferred annotations (PEP 649/749, default in Python 3.14+) and
-    #     stringified annotations (from __future__ import annotations) are
-    #     evaluated to their runtime values via eval_str=True, so the key
-    #     lookup below works on the real field name rather than an empty dict
-    #     produced by cls.__dict__.get("__annotations__", {}) in Python 3.14
-    #     where __annotations__ may not be populated until explicitly accessed.
-    child_annotations = inspect.get_annotations(cls, eval_str=True)
-    if inherited is not None and inherited in child_annotations:
-        return inherited
-
-    # Case 3: nothing to validate.
-    return None
-
-
 def _validate_uid_field(cls: "type[NodeModel]", uid_field: str) -> None:
     """Raise :exc:`MissingClassVarError` if *uid_field* is not a valid UID property.
 
     A valid UID field must:
 
     * be declared as a property on the model (no typos), and
-    * be **required** (non-nullable) — a UID that can be ``None`` is
+    * be **non-nullable** — a UID that can be ``None`` is
       meaningless as a unique identifier.
     """
     declared = cls.get_property_specs()
@@ -103,7 +65,7 @@ def _validate_uid_field(cls: "type[NodeModel]", uid_field: str) -> None:
             f"property. Declared properties: {sorted(declared)}"
         )
 
-    if not declared[uid_field].is_required:
+    if declared[uid_field].is_nullable:
         raise MissingClassVarError(
             f"{cls.__name__}.__uid_field__ = {uid_field!r} is declared as an "
             f"optional (nullable) property. "
@@ -124,24 +86,25 @@ class _PropertySpecMixin:
     :class:`RelationshipModel` directly.
     """
 
+    model_fields: ClassVar[dict[str, FieldInfo]]
+
     @classmethod
     def get_property_specs(cls) -> dict[str, TypeInfo]:
         """Return resolved type information for every declared property.
 
         Private fields (names starting with ``_``) are excluded.  The returned
         mapping is keyed by property name; each value is a :class:`TypeInfo`
-        with ``python_type`` and ``is_required``.
+        with independent input requiredness and nullability.
         """
-        hints = get_type_hints(cls)
         return {
-            name: resolve_type_info(annotation)
-            for name, annotation in hints.items()
+            name: resolve_type_info(field)
+            for name, field in cls.model_fields.items()
             if not name.startswith("_")
         }
 
     @classmethod
     def get_required_property_names(cls) -> set[str]:
-        """Return the names of all non-nullable (required) properties."""
+        """Return the names of fields required in model input, not stored properties."""
         return {
             name for name, info in cls.get_property_specs().items() if info.is_required
         }
@@ -167,8 +130,8 @@ class NodeModel(_PropertySpecMixin, BaseModel):
 
     ``__uid_field__`` : ``str | None`` (default ``None``)
         Name of the property that uniquely identifies a node instance.
-        When set, the targeted field must be declared as a **required**
-        (non-nullable) property.  Set to ``None`` on a child to clear an
+        When set, the targeted field must be **non-nullable**; input defaults
+        and factories are allowed. Set to ``None`` on a child to clear an
         inherited UID.
 
     ``__optional__`` : ``bool`` (default ``True``)
@@ -193,14 +156,8 @@ class NodeModel(_PropertySpecMixin, BaseModel):
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Validate class-variable contracts at subclass definition time.
 
-        Runs two checks for every concrete subclass (the base ``NodeModel``
-        itself is skipped):
-
-        1. ``__label__`` must be defined — either directly or through a
-           concrete intermediate base.
-        2. ``__uid_field__``, when applicable, must point to a declared,
-           non-nullable property.  See :func:`_resolve_uid_field_to_validate`
-           for the three resolution cases.
+        ``__label__`` must be defined directly or through an intermediate base.
+        UID validation runs separately after Pydantic completes the fields.
         """
         super().__init_subclass__(**kwargs)
         if cls.__name__ == "NodeModel":
@@ -208,9 +165,19 @@ class NodeModel(_PropertySpecMixin, BaseModel):
 
         _assert_classvar_defined(cls, "__label__", base=NodeModel)
 
-        uid_field = _resolve_uid_field_to_validate(cls)
-        if uid_field is not None:
-            _validate_uid_field(cls, uid_field)
+    @classmethod
+    def __pydantic_init_subclass__(cls, **kwargs: Any) -> None:
+        """Validate final fields on Pydantic versions predating on_complete."""
+        super().__pydantic_init_subclass__(**kwargs)
+        if cls.__uid_field__ is not None:
+            _validate_uid_field(cls, cls.__uid_field__)
+
+    @classmethod
+    def __pydantic_on_complete__(cls) -> None:
+        """Validate inherited UID contracts once Pydantic fields are complete."""
+        super().__pydantic_on_complete__()
+        if cls.__uid_field__ is not None:
+            _validate_uid_field(cls, cls.__uid_field__)
 
 
 class CardinalitySpec(BaseModel):

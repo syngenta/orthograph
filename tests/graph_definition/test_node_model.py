@@ -1,12 +1,63 @@
 """Tests for orthograph.graph_definition.node_model -- NodeModel base class."""
 
-from typing import ClassVar, Optional
+from typing import Any, ClassVar, Literal, Optional, cast
 
 import pytest
 from pydantic import Field
 
 from orthograph.graph_definition.exceptions import MissingClassVarError
 from orthograph.graph_definition.models import NodeModel
+
+
+@pytest.mark.parametrize(
+    "annotation", [Literal["key", None], int | Literal["key", None]]
+)
+@pytest.mark.parametrize("default", [Field(), Field(default="key")])
+def test_nullable_literal_uid_rejected(annotation: Any, default: Any) -> None:
+    """Nullable literal UIDs are rejected even with non-null input defaults."""
+    with pytest.raises(MissingClassVarError, match="nullable"):
+        type(
+            "LiteralUid",
+            (NodeModel,),
+            {
+                "__label__": "LiteralUid",
+                "__uid_field__": "uid",
+                "__annotations__": {"uid": annotation},
+                "uid": default,
+            },
+        )
+
+
+def test_uid_validation_without_pydantic_completion_hook(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The completed-field subclass lifecycle validates UIDs on older Pydantic."""
+    monkeypatch.setattr(
+        NodeModel, "__pydantic_on_complete__", classmethod(lambda cls: None)
+    )
+    with pytest.raises(MissingClassVarError, match="nullable"):
+        type(
+            "InvalidUid",
+            (NodeModel,),
+            {
+                "__label__": "InvalidUid",
+                "__uid_field__": "uid",
+                "__annotations__": {"uid": str | None},
+            },
+        )
+
+
+@pytest.mark.parametrize("default", ["fixed", Field(default_factory=lambda: "made")])
+def test_non_nullable_uid_accepts_input_defaults(default: object) -> None:
+    """Literal and factory defaults do not weaken a non-nullable UID contract."""
+
+    class Parent(NodeModel):
+        __label__ = "Parent"
+        __uid_field__ = "uid"
+        uid: str
+
+    child = type("Child", (Parent,), {"__annotations__": {"uid": str}, "uid": default})
+    assert cast(type[NodeModel], child).get_property_specs()["uid"].is_nullable is False
 
 
 # --- NodeModel definition tests ---

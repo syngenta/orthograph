@@ -1,5 +1,8 @@
 """Tests for orthograph.visualization.mermaid."""
 
+import re
+from typing import Any
+
 import pytest
 from pytest_mock import MockerFixture
 
@@ -18,6 +21,42 @@ from orthograph.visualization.mermaid import (
     model_to_mermaid,
 )
 from tests.fixtures.conftest import ActedIn, Directed, Movie, Person
+
+
+@pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+@pytest.mark.parametrize(
+    ("annotation", "default", "expected"),
+    [(str | None, ..., "value: str?"), (str, "ready", "value: str")],
+)
+def test_mermaid_markers_follow_nullability_not_input_defaults(
+    base: type[NodeModel] | type[RelationshipModel],
+    annotation: Any,
+    default: Any,
+    expected: str,
+) -> None:
+    """Question marks represent nullable stored values on both entity kinds."""
+    model: Any = type(
+        "Item",
+        (base,),
+        {
+            "__label__": "Item",
+            "__source_label__": "Endpoint",
+            "__target_label__": "Endpoint",
+            "__annotations__": {"value": annotation},
+            "value": default,
+        },
+    )
+
+    class Endpoint(NodeModel):
+        __label__ = "Endpoint"
+
+    graph = GraphDefinition(
+        name="semantics",
+        node_types=[model] if base is NodeModel else [Endpoint],
+        relationship_types=[model] if base is RelationshipModel else [],
+    )
+    diagram = model_to_mermaid(graph)
+    assert re.findall(r"value: \w+\??", diagram) == [expected]
 
 
 # --- Model definitions for tests ---

@@ -4,7 +4,14 @@
 
 # -- Project information -----------------------------------------------------
 
+from importlib import import_module
 from pathlib import Path
+from typing import Any
+
+from sphinx.addnodes import pending_xref
+from sphinx.application import Sphinx
+from sphinx.environment import BuildEnvironment
+from sphinx.ext.intersphinx import missing_reference
 
 import orthograph
 
@@ -143,9 +150,8 @@ extensions = [
     "sphinx.ext.viewcode",
     "sphinx.ext.doctest",
     "sphinxcontrib.mermaid",
-    # intersphinx re-enable when prose pages reference Python stdlib types
-    # (currently blocked by corporate proxy intercepting objects.inv fetch)
-    # "sphinx.ext.intersphinx",
+    "sphinx.ext.intersphinx",
+    "sphinx.ext.napoleon",
 ]
 
 templates_path = ["_templates"]
@@ -166,7 +172,45 @@ myst_enable_extensions = ["colon_fence"]
 
 modindex_common_prefix = ["orthograph."]
 autosummary_generate = True
-autosummary_generate_overwrite = False
+autosummary_generate_overwrite = True
+autodoc_typehints = "description"
+
+
+def _project_members(module: str, objname: str, members: list[str]) -> list[str]:
+    """Keep members declared by Orthograph, including project-owned inheritance."""
+    cls = getattr(import_module(module), objname)
+    result = []
+    for member in members:
+        for owner in cls.__mro__:
+            if member in owner.__dict__ or member in owner.__dict__.get(
+                "__annotations__", {}
+            ):
+                if owner.__module__.startswith("orthograph."):
+                    result.append(member)
+                break
+    return result
+
+
+autosummary_context = {
+    "project_members": {
+        f"{module}.{name}": _project_members(module, name, dir(cls))
+        for module in (
+            "orthograph.definition",
+            "orthograph.profile",
+            "orthograph.compare",
+            "orthograph.queries",
+            "orthograph.execution",
+            "orthograph.discovery",
+            "orthograph.rendering",
+            "orthograph.cypher.base_models",
+            "orthograph.cypher.bindings",
+            "orthograph.cypher.query",
+            "orthograph.cypher.exceptions",
+        )
+        for name, cls in vars(import_module(module)).items()
+        if isinstance(cls, type)
+    }
+}
 
 # autosummary writes .rst stub files; it needs .rst in source_suffix to do so.
 # myst-nb only registers .md/.ipynb — adding .rst here lets autosummary
@@ -197,14 +241,81 @@ nb_execution_excludepatterns = [
 ]
 
 # -- Intersphinx -------------------------------------------------------------
-# Disabled: corporate proxy intercepts objects.inv fetch and triggers a
-# format-string crash in sphinx.ext.intersphinx._load (Sphinx 8.x).
-# Re-enable once an offline inventory cache is in place or the proxy is
-# bypassed.
-#
-# intersphinx_mapping = {
-#     "python": ("https://docs.python.org/3", None),
-# }
+intersphinx_mapping = {
+    "python": ("https://docs.python.org/3", "_intersphinx/python.inv"),
+    "pydantic": ("https://docs.pydantic.dev/latest", "_intersphinx/pydantic.inv"),
+    "networkx": (
+        "https://networkx.org/documentation/stable",
+        "_intersphinx/networkx.inv",
+    ),
+    "neo4j": (
+        "https://neo4j.com/docs/api/python-driver/current",
+        "_intersphinx/neo4j.inv",
+    ),
+}
+
+_REFERENCE_ALIASES = {
+    "GraphDefinition": "orthograph.definition.GraphDefinition",
+    "orthograph.graph_definition.graph_definition.GraphDefinition": (
+        "orthograph.definition.GraphDefinition"
+    ),
+    "GraphProfile": "orthograph.profile.GraphProfile",
+    "orthograph.graph_profile.models.GraphProfile": "orthograph.profile.GraphProfile",
+    "QueryCatalogue": "orthograph.queries.QueryCatalogue",
+    "orthograph.query.catalogue.QueryCatalogue": "orthograph.queries.QueryCatalogue",
+    "CypherQuery": "orthograph.queries.CypherQuery",
+    "BaseModel": "pydantic.BaseModel",
+    "Any": "typing.Any",
+    "ClassVar": "typing.ClassVar",
+    "Callable": "collections.abc.Callable",
+    "None": "None",
+    "pydantic.main.BaseModel": "pydantic.BaseModel",
+    "Path": "pathlib.Path",
+    "ValidationResult": "orthograph.diagnostics.result.ValidationResult",
+    "TypeInfo": "orthograph.graph_definition.property_spec.TypeInfo",
+    "RelTypeKey": "orthograph.graph_definition.identity.RelTypeKey",
+    "RelTypeKey.parse": "orthograph.graph_definition.identity.RelTypeKey.parse",
+    "PartitionKey": "orthograph.profile.PartitionKey",
+    "DefinitionFormat.YAML": "orthograph.io.formats.DefinitionFormat.YAML",
+    "CardinalityParseError": "orthograph.errors.CardinalityParseError",
+    "AmbiguousCardinalityError": "orthograph.errors.AmbiguousCardinalityError",
+    "MissingDependencyError": "orthograph.errors.MissingDependencyError",
+    "orthograph.dependencies.MissingDependencyError": (
+        "orthograph.errors.MissingDependencyError"
+    ),
+}
+
+
+def _resolve_reference(
+    app: Sphinx, env: BuildEnvironment, node: pending_xref, contnode: Any
+) -> Any:
+    """Resolve known re-exports and class-relative references to real API anchors."""
+    if node.get("refdomain") != "py":
+        return None
+    target = _REFERENCE_ALIASES.get(node["reftarget"])
+    if target is None and node.get("py:class") and "." not in node["reftarget"]:
+        target = ".".join(
+            part
+            for part in (node.get("py:module"), node["py:class"], node["reftarget"])
+            if part
+        )
+    if target is None:
+        return None
+    if target in {"typing.Any", "typing.ClassVar", "None"}:
+        node["reftype"] = "obj"
+    resolved = env.domains["py"].resolve_xref(
+        env, node["refdoc"], app.builder, node["reftype"], target, node, contnode
+    )
+    if resolved is not None:
+        return resolved
+    node["reftarget"] = target
+    return missing_reference(app, env, node, contnode)
+
+
+def setup(app: Sphinx) -> None:
+    """Register explicit API alias resolution without ignoring missing references."""
+    app.connect("missing-reference", _resolve_reference)
+
 
 # -- HTML output -------------------------------------------------------------
 

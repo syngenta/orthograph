@@ -1,8 +1,11 @@
 """Tests for orthograph.io.yaml -- YAML config loading/saving."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
+from pydantic import Field, ValidationError
+from pydantic_core import PydanticUndefined
 
 from orthograph.graph_definition.graph_definition import GraphDefinition
 from orthograph.graph_definition.models import (
@@ -14,6 +17,166 @@ from orthograph.graph_definition.models import (
     RelationshipModel,
 )
 from orthograph.io.yaml import load_yaml_file, load_yaml_string, save_yaml_file
+
+
+@pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+def test_yaml_rejects_factories_without_execution(
+    tmp_path: Path, base: type[NodeModel] | type[RelationshipModel]
+) -> None:
+    """YAML rejects factory-backed fields rather than executing or losing them."""
+
+    def forbidden_factory() -> str:
+        """Fail if serialization attempts to materialize a default."""
+        raise AssertionError("factory executed")
+
+    model: Any = type(
+        "Item",
+        (base,),
+        {
+            "__label__": "Item",
+            "__source_label__": "Endpoint",
+            "__target_label__": "Endpoint",
+            "__annotations__": {"value": str},
+            "value": Field(default_factory=forbidden_factory),
+        },
+    )
+
+    class Endpoint(NodeModel):
+        __label__ = "Endpoint"
+
+    definition = GraphDefinition(
+        name="semantics",
+        node_types=[model] if base is NodeModel else [Endpoint],
+        relationship_types=[model] if base is RelationshipModel else [],
+    )
+    with pytest.raises(ValueError, match="value.*default_factory"):
+        save_yaml_file(definition, tmp_path / "factory.yaml")
+
+
+@pytest.mark.parametrize("factory", ["builtins.str", "null", "{callable: os.system}"])
+def test_yaml_rejects_factory_loading(factory: str) -> None:
+    """Safe YAML never treats a factory name or mapping as a loadable callable."""
+    with pytest.raises(ValueError, match="value.*default_factory"):
+        load_yaml_string(
+            "name: semantics\nnode_types:\n  Item:\n    properties:\n"
+            f"      value: {{type: str, default_factory: {factory}}}\n"
+        )
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        "{type: str, required: false, nullable: false}",
+        "{type: str, required: true, default: ready}",
+        "{type: str, required: nope}",
+        "{type: str, nullable: nope}",
+    ],
+)
+def test_yaml_rejects_inconsistent_field_semantics(spec: str) -> None:
+    """Invalid requiredness/default combinations cannot change the contract silently."""
+    with pytest.raises(ValueError, match="value"):
+        load_yaml_string(
+            "name: semantics\nnode_types:\n  Item:\n    properties:\n"
+            f"      value: {spec}\n"
+        )
+
+
+@pytest.mark.parametrize("data", [{}, {"value": None}, {"value": None, "uid": None}])
+@pytest.mark.parametrize(("name", "expected"), [("value", None), ("uid", "ready")])
+def test_yaml_models_validate_required_nullable_and_defaulted_uid(
+    data: dict[str, object],
+    name: str,
+    expected: object,
+) -> None:
+    """YAML models enforce input requiredness independently of UID defaults."""
+    definition = load_yaml_string(
+        "name: semantics\nnode_types:\n  Item:\n    uid_field: uid\n    properties:\n"
+        "      uid: {type: str, required: false, nullable: false, default: ready}\n"
+        "      value: {type: int, required: true, nullable: true}\n"
+    )
+    model = definition.node_types[0]
+    if data == {"value": None}:
+        assert model.model_validate(data).model_dump()[name] == expected
+    else:
+        with pytest.raises(ValidationError):
+            model.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"), [("values", ["ready"]), ("mapping", {"count": 5})]
+)
+def test_yaml_roundtrip_literal_collection_defaults(
+    tmp_path: Path, name: str, expected: object
+) -> None:
+    """Safe YAML round-trips list and mapping defaults without nullable widening."""
+
+    class Item(NodeModel):
+        __label__ = "Item"
+        values: list[str] = ["ready"]
+        mapping: dict[str, int] = {"count": 5}
+
+    path = tmp_path / "collections.yaml"
+    save_yaml_file(
+        GraphDefinition(name="semantics", node_types=[Item], relationship_types=[]),
+        path,
+    )
+    assert (
+        load_yaml_file(path).node_types[0].model_validate({}).model_dump()[name]
+        == expected
+    )
+
+
+@pytest.mark.parametrize("kind", ["node", "relationship"])
+@pytest.mark.parametrize("aspect", ["is_required", "is_nullable", "default"])
+@pytest.mark.parametrize("roundtrip", [False, True])
+@pytest.mark.parametrize(
+    ("spec", "required", "nullable", "default"),
+    [
+        (
+            "{type: int, required: true, nullable: false}",
+            True,
+            False,
+            PydanticUndefined,
+        ),
+        ("{type: int, required: true, nullable: true}", True, True, PydanticUndefined),
+        ("{type: int, required: false, nullable: false, default: 5}", False, False, 5),
+        (
+            "{type: int, required: false, nullable: true, default: null}",
+            False,
+            True,
+            None,
+        ),
+    ],
+)
+def test_yaml_roundtrip_independent_field_semantics(
+    tmp_path: Path,
+    kind: str,
+    spec: str,
+    required: bool,
+    nullable: bool,
+    default: object,
+    aspect: str,
+    roundtrip: bool,
+) -> None:
+    """Both entity kinds round-trip independent input and stored semantics."""
+    properties = f"    properties:\n      value: {spec}\n"
+    content = "name: semantics\nnode_types:\n  Item:\n"
+    if kind == "node":
+        content += properties
+    else:
+        content = "name: semantics\nnode_types:\n  Item: {}\n" + (
+            "relationship_types:\n  - label: LINK\n    source: Item\n    target: Item\n"
+            + properties
+        )
+    definition = load_yaml_string(content)
+    path = tmp_path / "semantics.yaml"
+    save_yaml_file(definition, path)
+    reloaded = load_yaml_file(path)
+    graph = reloaded if roundtrip else definition
+    model = graph.node_types[0] if kind == "node" else graph.relationship_types[0]
+    info = model.get_property_specs()["value"]
+    expected = {"is_required": required, "is_nullable": nullable, "default": default}
+    assert getattr(info, aspect) == expected[aspect]
 
 
 @pytest.fixture()

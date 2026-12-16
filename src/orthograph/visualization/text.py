@@ -1,8 +1,11 @@
 """Plain text table renderers for GraphDefinition, GraphProfile, ValidationResult."""
 
+from pydantic_core import PydanticUndefined
+
 from orthograph.diagnostics.result import ValidationIssue, ValidationResult
 from orthograph.graph_definition.graph_definition import GraphDefinition
 from orthograph.graph_definition.models import CardinalitySpec, ConditionalCardinality
+from orthograph.graph_definition.property_spec import TypeInfo
 from orthograph.graph_profile.models import (
     BoundedDistribution,
     GraphProfile,
@@ -37,6 +40,18 @@ def _format_cardinality(spec: CardinalitySpec | ConditionalCardinality) -> str:
     return spec.notation
 
 
+def _format_property(info: TypeInfo) -> str:
+    """Render input requirements, nullability and unevaluated defaults separately."""
+    required = "required input" if info.is_required else "defaulted input"
+    nullable = "nullable" if info.is_nullable else "non-nullable"
+    description = f"{info.python_type.__name__} ({required}, {nullable})"
+    if info.default_factory is not None:
+        return description + " = <factory>"
+    if info.default is not PydanticUndefined:
+        return description + f" = {info.default!r}"
+    return description
+
+
 def _render_node_types(graph_definition: GraphDefinition) -> list[str]:
     """Render the node-types section for model_to_text."""
     lines: list[str] = ["Node Types", "-" * 60]
@@ -44,10 +59,8 @@ def _render_node_types(graph_definition: GraphDefinition) -> list[str]:
         optional_tag = " (optional)" if nt.__optional__ else ""
         lines.append(f"  {nt.__label__}{optional_tag}")
         for name, info in nt.get_property_specs().items():
-            type_name = info.python_type.__name__
-            req = "required" if info.is_required else "optional"
             uid = " [UID]" if name == nt.__uid_field__ else ""
-            lines.append(f"    {name}: {type_name} ({req}){uid}")
+            lines.append(f"    {name}: {_format_property(info)}{uid}")
         lines.append("")
     return lines
 
@@ -64,9 +77,7 @@ def _render_relationship_types(graph_definition: GraphDefinition) -> list[str]:
         lines.append(f"  {rt.__label__}: {src} {direction} {tgt}")
         lines.append(f"    cardinality: [{src_card}] source, [{tgt_card}] target")
         for name, info in rt.get_property_specs().items():
-            type_name = info.python_type.__name__
-            req = "required" if info.is_required else "optional"
-            lines.append(f"    {name}: {type_name} ({req})")
+            lines.append(f"    {name}: {_format_property(info)}")
         lines.append("")
     return lines
 
@@ -74,7 +85,7 @@ def _render_relationship_types(graph_definition: GraphDefinition) -> list[str]:
 def model_to_text(graph_definition: GraphDefinition) -> str:
     """Render a GraphDefinition as a plain text table.
 
-    Shows node types with their properties (name, type, required/optional,
+    Shows node types with their properties (name, type, input requirement, nullability,
     UID marker), and relationship types with endpoints and cardinality.
     """
     header: list[str] = [f"Model: {graph_definition.name}"]

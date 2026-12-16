@@ -34,6 +34,81 @@ from tests.graph_definition.conftest import (  # noqa: F401 — re-exported for 
 )
 
 
+@pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+@pytest.mark.parametrize(
+    ("data", "valid"),
+    [
+        ({}, False),
+        ({"value": None}, True),
+        ({"value": None, "defaulted": None}, False),
+    ],
+)
+def test_data_validation_preserves_independent_input_semantics(
+    base: type[NodeModel] | type[RelationshipModel],
+    data: dict[str, Any],
+    valid: bool,
+) -> None:
+    """Data validation requires nullable input and applies ordinary defaults."""
+    model: Any = type(
+        "Item",
+        (base,),
+        {
+            "__label__": "Item",
+            "__source_label__": "Endpoint",
+            "__target_label__": "Endpoint",
+            "__annotations__": {
+                "value": str | None,
+                "defaulted": str,
+                "tags": list[str],
+            },
+            "defaulted": "ready",
+            "tags": Field(default_factory=list),
+        },
+    )
+
+    class Endpoint(NodeModel):
+        __label__ = "Endpoint"
+        __uid_field__ = "uid"
+        uid: str
+
+    definition = GraphDefinition(
+        name="semantics",
+        node_types=[model] if base is NodeModel else [Endpoint],
+        relationship_types=[model] if base is RelationshipModel else [],
+    )
+    validator = GraphValidator(definition)
+    if base is NodeModel:
+        result = validator.validate_nodes([{"__label__": "Item", **data}])
+    else:
+        result = validator.validate(
+            [{"__label__": "Endpoint", "uid": "endpoint"}],
+            [
+                {
+                    "__label__": "Item",
+                    "__source_uid__": "endpoint",
+                    "__target_uid__": "endpoint",
+                    **data,
+                }
+            ],
+        )
+    assert result.is_valid is valid
+
+
+def test_defaulted_uid_does_not_change_raw_identity_validation() -> None:
+    """A valid defaulted UID declaration does not supply a missing raw identity."""
+
+    class Item(NodeModel):
+        __label__ = "Item"
+        __uid_field__ = "uid"
+        uid: str = "ready"
+
+    definition = GraphDefinition(
+        name="semantics", node_types=[Item], relationship_types=[]
+    )
+    result = GraphValidator(definition).validate_nodes([{"__label__": "Item"}])
+    assert [issue.code for issue in result.errors] == ["INVALID_UID"]
+
+
 @pytest.mark.parametrize("ages", [(30, 30, 30), (30, 40, 50)])
 def test_node_only_duplicate_identity_reports_all_positions_once(
     filmography_model: GraphDefinition, ages: tuple[int, int, int]

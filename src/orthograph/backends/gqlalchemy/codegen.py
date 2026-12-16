@@ -4,10 +4,12 @@ Translates Pydantic v2 model definitions to GQLAlchemy-compatible classes at
 runtime.  Generated classes are internal; consumers never use them directly.
 """
 
-from __future__ import annotations
-
+from copy import copy
 from dataclasses import dataclass, field
-from typing import Any, get_type_hints
+from typing import Any
+
+from pydantic import AliasChoices, AliasPath, ValidationError
+from pydantic_core import InitErrorDetails, PydanticUndefined
 
 from orthograph.dependencies import require
 from orthograph.graph_definition.graph_definition import GraphDefinition
@@ -98,6 +100,12 @@ def _build_node_class(node_type: type[NodeModel]) -> type[GqaNode]:
 
     namespace: dict[str, Any] = {
         "__annotations__": annotations,
+        "__init__": _init_generated,
+        "model_config": {
+            key: value
+            for key, value in node_type.model_config.items()
+            if key in {"populate_by_name", "validate_by_name", "validate_by_alias"}
+        },
         **defaults,
     }
 
@@ -119,6 +127,12 @@ def _build_rel_class(
 
     namespace: dict[str, Any] = {
         "__annotations__": annotations,
+        "__init__": _init_generated,
+        "model_config": {
+            key: value
+            for key, value in rel_type.model_config.items()
+            if key in {"populate_by_name", "validate_by_name", "validate_by_alias"}
+        },
         **defaults,
     }
 
@@ -126,6 +140,47 @@ def _build_rel_class(
     setattr(cls, "type", rel_label)
 
     return cls
+
+
+def _has_field_input(
+    model_cls: type[GqaNode] | type[GqaRelationship], name: str, data: dict[str, Any]
+) -> bool:
+    """Check accepted names and alias paths before vendor default insertion."""
+    field_info = model_cls.model_fields[name]
+    alias = field_info.validation_alias
+    if alias is None:
+        alias = field_info.alias
+    if alias is None:
+        return name in data
+    config = model_cls.model_config
+    if config.get("validate_by_alias", True):
+        aliases = alias.choices if isinstance(alias, AliasChoices) else [alias]
+        for choice in aliases:
+            if isinstance(choice, AliasPath):
+                if choice.search_dict_for_path(data) is not PydanticUndefined:
+                    return True
+            elif choice in data:
+                return True
+    by_name = config.get(
+        "validate_by_name",
+        config.get("populate_by_name", not config.get("validate_by_alias", True)),
+    )
+    return bool(by_name and name in data)
+
+
+def _init_generated(self: GqaNode | GqaRelationship, **data: Any) -> None:
+    """Reject missing required inputs before GQLAlchemy inserts nullable defaults."""
+    missing: list[InitErrorDetails] = [
+        {"type": "missing", "loc": (name,), "input": data}
+        for name, field_info in type(self).model_fields.items()
+        if field_info.is_required() and not _has_field_input(type(self), name, data)
+    ]
+    if missing:
+        raise ValidationError.from_exception_data(type(self).__name__, missing)
+    if isinstance(self, GqaNode):
+        GqaNode.__init__(self, **data)
+    else:
+        GqaRelationship.__init__(self, **data)
 
 
 # ---------------------------------------------------------------------------
@@ -138,21 +193,16 @@ def _extract_fields(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Return ``(annotations, defaults)`` suitable for a dynamic ``type()`` call.
 
-    Annotations are taken verbatim from ``get_type_hints`` so that generic types
-    (``list[str]``, ``dict[str, Any]``, ``Optional[str]``) are preserved as-is.
-    Pydantic v2 handles all of these natively.
-
-    Defaults follow the standard Pydantic convention: ``...`` (Ellipsis) for
-    required fields, the literal default value for optional ones.
+    Completed fields preserve annotations, requiredness, literal defaults and
+    factories. Copying FieldInfo prevents generated models mutating the source;
+    no factory is executed during generation.
     """
     specs = model_cls.get_property_specs()
     annotations: dict[str, Any] = {}
     defaults: dict[str, Any] = {}
 
-    raw_hints = get_type_hints(model_cls)
-
     for name, info in specs.items():
-        annotations[name] = raw_hints.get(name, info.python_type)
-        defaults[name] = ... if info.is_required else info.default
+        annotations[name] = info.annotation
+        defaults[name] = copy(model_cls.model_fields[name])
 
     return annotations, defaults
