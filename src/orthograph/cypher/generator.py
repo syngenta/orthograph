@@ -25,6 +25,7 @@ Two output shapes:
     before the instance is returned.
 """
 
+from copy import copy
 from typing import Any, cast
 
 from pydantic import BaseModel, create_model
@@ -419,10 +420,7 @@ def _params_model(
             )
         validate_identifier(name, kind="property key")
         info = specs[name]
-        if info.is_required:
-            fields[name] = (info.python_type, ...)
-        else:
-            fields[name] = (info.python_type | None, info.default)
+        fields[name] = (info.annotation, copy(node_type.model_fields[name]))
     return create_model(f"{label}Params", **fields)
 
 

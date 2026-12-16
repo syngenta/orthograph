@@ -3,6 +3,7 @@
 from typing import Optional
 
 import pytest
+from pydantic import Field, ValidationError
 
 from orthograph.cypher.base_models import (
     TypedCypherReadQueryModel,
@@ -21,6 +22,90 @@ from orthograph.graph_definition.models import NodeModel, RelationshipModel
 from orthograph.query.base_models import Backend
 from orthograph.query.catalogue import QueryCatalogue
 from tests.fixtures.conftest import ActedIn, City, Directed, LivesIn, Movie, Person
+
+
+@pytest.mark.parametrize("method", ["create_query", "merge_query"])
+def test_generated_params_preserve_completed_field_semantics(method: str) -> None:
+    """Typed parameters retain annotations, defaults and unevaluated factories."""
+    calls: list[str] = []
+
+    def make_uid() -> str:
+        """Record instance defaulting only."""
+        calls.append("uid")
+        return "generated"
+
+    class Item(NodeModel):
+        __label__ = "Item"
+        __uid_field__ = "uid"
+        uid: str = Field(default_factory=make_uid)
+        nullable_required: str | None
+        nullable_default: str | None = None
+        defaulted: int = 5
+        generic: list[str] = Field(default_factory=list)
+        mixed: str | int
+
+    generator = CypherGenerator(
+        GraphDefinition(name="semantics", node_types=[Item], relationship_types=[])
+    )
+    query = getattr(generator, method)(Item)
+    assert (
+        [
+            (
+                field.annotation,
+                field.is_required(),
+                field.default,
+                field.default_factory,
+            )
+            for field in query.params_schema.model_fields.values()
+        ],
+        calls,
+    ) == (
+        [
+            (
+                field.annotation,
+                field.is_required(),
+                field.default,
+                field.default_factory,
+            )
+            for _, field in sorted(Item.model_fields.items())
+        ],
+        [],
+    )
+
+
+@pytest.mark.parametrize(
+    ("data", "valid"),
+    [
+        ({}, False),
+        ({"nullable_required": None}, True),
+        ({"nullable_required": None, "defaulted": None}, False),
+        ({"nullable_required": None, "values": ["wrong"]}, False),
+    ],
+)
+def test_generated_params_validate_independent_field_semantics(
+    data: dict[str, object], valid: bool
+) -> None:
+    """Generated models require nullable inputs and enforce defaulted field types."""
+
+    class Item(NodeModel):
+        __label__ = "Item"
+        nullable_required: str | None
+        defaulted: int = 5
+        values: list[int] = Field(default_factory=list)
+
+    generator = CypherGenerator(
+        GraphDefinition(name="semantics", node_types=[Item], relationship_types=[])
+    )
+    params = generator.create_query(Item).params_schema
+    if valid:
+        assert params.model_validate(data).model_dump() == {
+            "nullable_required": None,
+            "defaulted": 5,
+            "values": [],
+        }
+    else:
+        with pytest.raises(ValidationError):
+            params.model_validate(data)
 
 
 # --- Fixtures ---
