@@ -152,6 +152,9 @@ def test_generated_models_reject_missing_aliased_inputs(
             False,
         ),
         ({"validate_by_name": False}, {"value": None}, False),
+        ({"validate_by_name": False}, {"external": None}, True),
+        ({"validate_by_alias": False}, {"value": None}, True),
+        ({"validate_by_alias": False}, {"external": None}, False),
     ],
 )
 def test_generated_input_guard_respects_accepted_name_settings(
@@ -160,10 +163,20 @@ def test_generated_input_guard_respects_accepted_name_settings(
     data: dict[str, object],
     valid: bool,
 ) -> None:
-    """Generated configuration determines whether aliases or names are accepted."""
+    """Generation preserves inherited source settings for accepted names and aliases."""
+    parent = type(
+        "ConfiguredParent",
+        (base,),
+        {
+            "model_config": config,
+            "__label__": "Parent",
+            "__source_label__": "Endpoint",
+            "__target_label__": "Endpoint",
+        },
+    )
     model = type(
         "ConfiguredItem",
-        (base,),
+        (parent,),
         {
             "__label__": "ConfiguredItem",
             "__source_label__": "Endpoint",
@@ -172,11 +185,11 @@ def test_generated_input_guard_respects_accepted_name_settings(
             "value": pydantic.Field(alias="external"),
         },
     )
-    generated: Any = type(
-        "ConfiguredGenerated", (_generate_model(model),), {"model_config": config}
-    )
+    generated = _generate_model(model)
     if valid:
-        assert generated.model_validate(data).value is None
+        assert getattr(generated.model_validate(data), "value") == getattr(
+            model.model_validate(data), "value"
+        )
     else:
         with pytest.raises(pydantic.ValidationError, match="Field required"):
             generated.model_validate(data)

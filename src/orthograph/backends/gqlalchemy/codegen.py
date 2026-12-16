@@ -101,6 +101,11 @@ def _build_node_class(node_type: type[NodeModel]) -> type[GqaNode]:
     namespace: dict[str, Any] = {
         "__annotations__": annotations,
         "__init__": _init_generated,
+        "model_config": {
+            key: value
+            for key, value in node_type.model_config.items()
+            if key in {"populate_by_name", "validate_by_name", "validate_by_alias"}
+        },
         **defaults,
     }
 
@@ -123,6 +128,11 @@ def _build_rel_class(
     namespace: dict[str, Any] = {
         "__annotations__": annotations,
         "__init__": _init_generated,
+        "model_config": {
+            key: value
+            for key, value in rel_type.model_config.items()
+            if key in {"populate_by_name", "validate_by_name", "validate_by_alias"}
+        },
         **defaults,
     }
 
@@ -151,7 +161,10 @@ def _has_field_input(
                     return True
             elif choice in data:
                 return True
-    by_name = config.get("validate_by_name", config.get("populate_by_name", False))
+    by_name = config.get(
+        "validate_by_name",
+        config.get("populate_by_name", not config.get("validate_by_alias", True)),
+    )
     return bool(by_name and name in data)
 
 
