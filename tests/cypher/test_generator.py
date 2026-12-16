@@ -3,7 +3,7 @@
 from typing import Optional
 
 import pytest
-from pydantic import Field, ValidationError
+from pydantic import ConfigDict, Field, ValidationError
 
 from orthograph.cypher.base_models import (
     TypedCypherReadQueryModel,
@@ -105,6 +105,44 @@ def test_generated_params_validate_independent_field_semantics(
         }
     else:
         with pytest.raises(ValidationError):
+            params.model_validate(data)
+
+
+@pytest.mark.parametrize("method", ["create_query", "merge_query"])
+@pytest.mark.parametrize(
+    ("config", "data", "valid"),
+    [
+        ({"populate_by_name": True}, {"value": None}, True),
+        ({"validate_by_name": True}, {"value": None}, True),
+        ({"validate_by_alias": False}, {"value": None}, True),
+        ({"validate_by_alias": False}, {"external": None}, False),
+        ({"validate_by_name": False}, {"value": None}, False),
+        ({"validate_by_name": False}, {"external": None}, True),
+    ],
+)
+def test_generated_params_preserve_source_input_names(
+    method: str, config: ConfigDict, data: dict[str, object], valid: bool
+) -> None:
+    """Typed query parameters honor inherited source alias and name settings."""
+
+    class Parent(NodeModel):
+        model_config = config
+        __label__ = "Parent"
+
+    class Item(Parent):
+        __label__ = "Item"
+        __uid_field__ = "uid"
+        uid: str = "item"
+        value: str | None = Field(alias="external")
+
+    generator = CypherGenerator(
+        GraphDefinition(name="names", node_types=[Item], relationship_types=[])
+    )
+    params = getattr(generator, method)(Item).params_schema
+    if valid:
+        assert params.model_validate(data).value == Item.model_validate(data).value
+    else:
+        with pytest.raises(ValidationError, match="Field required"):
             params.model_validate(data)
 
 

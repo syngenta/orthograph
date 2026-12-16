@@ -28,7 +28,7 @@ Two output shapes:
 from copy import copy
 from typing import Any, cast
 
-from pydantic import BaseModel, create_model
+from pydantic import BaseModel, ConfigDict, create_model
 
 from orthograph.cypher.base_models import (
     TypedCypherReadQueryModel,
@@ -421,7 +421,15 @@ def _params_model(
         validate_identifier(name, kind="property key")
         info = specs[name]
         fields[name] = (info.annotation, copy(node_type.model_fields[name]))
-    return create_model(f"{label}Params", **fields)
+    config = cast(
+        ConfigDict,
+        {
+            key: value
+            for key, value in node_type.model_config.items()
+            if key in {"populate_by_name", "validate_by_name", "validate_by_alias"}
+        },
+    )
+    return create_model(f"{label}Params", __config__=config, **fields)
 
 
 def _read_query(
