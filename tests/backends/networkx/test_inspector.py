@@ -66,6 +66,58 @@ def test_zero_degree_public_comparison(
     ] == expected_addresses
 
 
+@pytest.mark.parametrize(
+    ("nodes", "edges", "address", "expected"),
+    [
+        (
+            [("p1", "Person"), ("p2", "Person"), ("p3", "Person")],
+            [("p1", "p2", "KNOWS")],
+            "Person:KNOWS:Person",
+            CardinalityStats(count=3, min=0, max=1, mean=1 / 3, variance=2 / 9),
+        ),
+        (
+            [("p1", "Person"), ("p2", "Person")],
+            [("p1", "p1", "KNOWS")],
+            "Person:KNOWS:Person",
+            CardinalityStats(count=2, min=0, max=1, mean=0.5, variance=0.25),
+        ),
+        (
+            [("p1", "Person"), ("p2", "Person")],
+            [("p1", "p2", "KNOWS"), ("p1", "p2", "KNOWS")],
+            "Person:KNOWS:Person",
+            CardinalityStats(count=2, min=0, max=2, mean=1, variance=1),
+        ),
+        (
+            [("p1", "Person"), ("p2", "Person"), ("m", "Movie"), ("c", "City")],
+            [("p1", "m", "LIKES"), ("p2", "c", "LIKES"), ("p2", "m", "SEES")],
+            "Person:LIKES:Movie",
+            CardinalityStats(count=2, min=0, max=1, mean=0.5, variance=0.25),
+        ),
+        (
+            [("p", "Person"), ("m", "Movie"), ("c1", "Company"), ("c2", "Company")],
+            [("p", "m", "LIKES"), ("c1", "c2", "LIKES")],
+            "Company:LIKES:Company",
+            CardinalityStats(count=2, min=0, max=1, mean=0.5, variance=0.25),
+        ),
+    ],
+    ids=["target-only-sources", "self-loop", "parallel", "other-target-and-label", "other-source"],
+)
+def test_cardinality_exact_triple_population(
+    nodes: list[tuple[str, str]],
+    edges: list[tuple[str, str, str]],
+    address: str,
+    expected: CardinalityStats,
+) -> None:
+    """Only exact-triple outgoing edge instances count over all eligible sources."""
+    graph = _make_graph()
+    for node, label in nodes:
+        graph.add_node(node, __label__=label)
+    for source, target, label in edges:
+        graph.add_edge(source, target, __label__=label)
+    stats = inspect_networkx(graph).rel_type_profiles[address].cardinality_stats
+    assert stats is not None and stats.model_dump() == pytest.approx(expected.model_dump())
+
+
 def _by_key(
     rows: list[PartitionedCardinalityRow] | None,
 ) -> dict[str, BoundedDistribution]:
