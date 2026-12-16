@@ -152,8 +152,16 @@ class DiscriminatorRequiredCheck:
         self_node: type[NodeModel],
         other_node: type[NodeModel],
     ) -> Iterable[ValidationIssue]:
-        self_required = self_node.get_required_property_names()
-        other_required = other_node.get_required_property_names()
+        self_non_nullable = {
+            name
+            for name, info in self_node.get_property_specs().items()
+            if not info.is_nullable
+        }
+        other_non_nullable = {
+            name
+            for name, info in other_node.get_property_specs().items()
+            if not info.is_nullable
+        }
 
         # Collect all unique discriminator keys used across all rules per endpoint
         self_keys: set[str] = set()
@@ -163,7 +171,7 @@ class DiscriminatorRequiredCheck:
             other_keys.update(rule.target.conditions)
 
         for key in self_keys:
-            if key not in self_required:
+            if key not in self_non_nullable:
                 yield ValidationIssue(
                     code=self.code,
                     severity=Severity.ERROR,
@@ -172,12 +180,12 @@ class DiscriminatorRequiredCheck:
                     message=(
                         f"{rel_label} {side} cardinality discriminates on "
                         f"{self_node.__name__}.{key}, but {key} is optional "
-                        f"(nullable); make it required or remove the rule."
+                        f"(nullable); make it non-nullable or remove the rule."
                     ),
                     context={"side": side, "node": self_node.__name__, "key": key},
                 )
         for key in other_keys:
-            if key not in other_required:
+            if key not in other_non_nullable:
                 yield ValidationIssue(
                     code=self.code,
                     severity=Severity.ERROR,
@@ -186,7 +194,7 @@ class DiscriminatorRequiredCheck:
                     message=(
                         f"{rel_label} {side} cardinality discriminates on "
                         f"{other_node.__name__}.{key}, but {key} is optional "
-                        f"(nullable); make it required or remove the rule."
+                        f"(nullable); make it non-nullable or remove the rule."
                     ),
                     context={"side": side, "node": other_node.__name__, "key": key},
                 )
