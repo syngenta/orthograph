@@ -198,6 +198,28 @@ side counts in memory; the Phase-2 observed side (ADR-030) remains
 `CARDINALITY_UNVERIFIABLE` until per-pair statistics exist, and that boundary is
 untouched.
 
+### 7. Label-scoped UID enforcement hardening (#37)
+
+The in-memory validator keys counts by the raw node identity
+`(label, type(uid), uid)` and the resolved relationship shape, never by a bare
+or stringified UID. Incoming and outgoing conditional partitions are isolated,
+including when both endpoints have the same label. Undirected degrees do not
+leak into directed degrees. Equal UID values on different labels do not overwrite
+endpoint properties or merge discriminator partitions.
+
+Only property-valid, fully resolved relationships contribute observed partitions.
+Duplicate node identities are quarantined in full (ADR-019 Decision 4), and
+references to them are ambiguous rather than counted. Remaining addressable nodes
+still receive zero-degree and rule-pinned missing-partition checks. Both-endpoint
+keys and `resolve_for_pair(source_label_props, target_label_props)` keep the
+absolute convention unchanged.
+
+**Compatibility audit:** valid unique string-UID batches retain their meaning.
+Coerced identity, duplicate replacement, first-shape selection and invalid edges
+inflating partitions are no longer supported. Neither the authoring value objects
+nor profile/comparison/backend semantics change, and no endpoint-label metadata
+is added to relationship records.
+
 ---
 
 ## Consequences

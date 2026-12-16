@@ -157,6 +157,51 @@ def test_validate_data_with_relationships(
     assert result.is_valid
 
 
+def test_validate_data_resolves_equal_uids_by_declared_endpoint_labels() -> None:
+    """Equal UIDs on different labels resolve without overwriting either node."""
+
+    class Target(NodeModel):
+        __label__ = "Target"
+        __uid_field__ = "name"
+        name: str
+
+    class Links(RelationshipModel):
+        __label__ = "LINKS"
+        __source_label__ = "Person"
+        __target_label__ = "Target"
+        __source_cardinality__ = "1..1"
+        __target_cardinality__ = "1..1"
+
+    definition = GraphDefinition(
+        name="Scoped", node_types=[Person, Target], relationship_types=[Links]
+    )
+    result = validate_data(
+        definition,
+        [
+            {"__label__": "Person", "name": "same", "age": 30},
+            {"__label__": "Target", "name": "same"},
+        ],
+        [{"__label__": "LINKS", "__source_uid__": "same", "__target_uid__": "same"}],
+    )
+    assert result.is_valid, result.issues
+
+
+def test_validate_data_node_only_reports_duplicate_natural_keys(
+    graph_definition: GraphDefinition,
+) -> None:
+    """The public facade diagnoses duplicate identities without relationship records."""
+    result = validate_data(
+        graph_definition,
+        [
+            {"__label__": "Person", "name": "Alice", "age": 30},
+            {"__label__": "Person", "name": "Alice", "age": 40},
+        ],
+    )
+    assert [(issue.code, issue.context["positions"]) for issue in result.errors] == [
+        ("DUPLICATE_NODE_IDENTITY", [0, 1]),
+    ]
+
+
 # ---------------------------------------------------------------------------
 # re-exported authoring primitives
 # ---------------------------------------------------------------------------

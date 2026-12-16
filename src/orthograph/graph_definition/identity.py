@@ -8,6 +8,8 @@ the observed side (``GraphProfile`` / ``comparison``) can depend on it
 (``graph_profile`` → ``graph_definition``, never the reverse).
 """
 
+from collections.abc import Hashable
+
 from pydantic import BaseModel
 
 
@@ -53,3 +55,21 @@ class RelTypeKey(BaseModel):
             raise ValueError(f"Malformed RelTypeKey: {key!r}")
         source_label, label, target_label = parts
         return cls(source_label=source_label, label=label, target_label=target_label)
+
+
+NodeIdentity = tuple[str, type, Hashable]
+
+
+def extract_identity(label: str, uid: object) -> NodeIdentity | None:
+    """Return label-scoped, exact-runtime-type identity without coercing the UID.
+
+    Null and unhashable values cannot identify nodes. Field validation remains
+    the caller's responsibility; this function never normalises model values.
+    """
+    if uid is None or not isinstance(uid, Hashable):
+        return None
+    try:
+        hash(uid)
+    except TypeError:
+        return None
+    return label, type(uid), uid
