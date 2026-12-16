@@ -2,42 +2,47 @@
 
 import types
 import typing
+from collections.abc import Callable
 from dataclasses import dataclass
+
+from pydantic.fields import FieldInfo
+from pydantic_core import PydanticUndefined
 
 
 @dataclass(frozen=True)
 class TypeInfo:
-    """Resolved type information for a single declared property annotation."""
+    """Completed Pydantic field semantics, without evaluating its default factory."""
 
+    annotation: typing.Any
     python_type: type
-    """The declared Python type for this property."""
+    """Concrete type used for database comparisons (first non-null union member)."""
     is_required: bool
-    default: typing.Any = None
+    """Whether model input must supply this field."""
+    is_nullable: bool
+    """Whether the annotation allows None, independently of input requiredness."""
+    default: typing.Any = PydanticUndefined
+    default_factory: Callable[..., typing.Any] | None = None
 
 
-def resolve_type_info(annotation: typing.Any) -> TypeInfo:
-    """Extract the concrete type and optionality from a type annotation.
-
-    Handles: str, Optional[str], str | None, list[str], etc.
-    """
+def resolve_type_info(field: FieldInfo) -> TypeInfo:
+    """Resolve a completed field, preserving its annotation and unevaluated defaults."""
+    annotation = field.annotation
     origin = typing.get_origin(annotation)
-
-    # Handle Union types (Optional[X] is Union[X, None])
+    nullable = annotation is typing.Any or annotation is type(None)
+    concrete = annotation
     if origin is typing.Union or origin is types.UnionType:
         args = typing.get_args(annotation)
         non_none_args = [a for a in args if a is not type(None)]
-        if len(non_none_args) == 1:
-            return TypeInfo(python_type=non_none_args[0], is_required=False)
-        # Multi-type union without None: treat as required, pick first
-        return TypeInfo(python_type=non_none_args[0], is_required=True)
-
-    # Handle generic types like list[str], dict[str, int]
-    if origin is not None:
-        return TypeInfo(python_type=origin, is_required=True)
-
-    # Plain types: str, int, etc.
-    if isinstance(annotation, type):
-        return TypeInfo(python_type=annotation, is_required=True)
-
-    # Fallback
-    return TypeInfo(python_type=type(annotation), is_required=True)
+        nullable = type(None) in args or typing.Any in args
+        concrete = non_none_args[0] if non_none_args else type(None)
+    python_type = typing.get_origin(concrete) or concrete
+    if not isinstance(python_type, type):
+        python_type = type(python_type)
+    return TypeInfo(
+        annotation=annotation,
+        python_type=python_type,
+        is_required=field.is_required(),
+        is_nullable=nullable,
+        default=field.default,
+        default_factory=field.default_factory,
+    )

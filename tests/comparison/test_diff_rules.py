@@ -455,7 +455,7 @@ def test_rel_type_only_in_right_noop_when_left_present():
 
 def test_property_only_in_left_fires_type_info():
     rule = PropertyOnlyInLeftRule()
-    ti = TypeInfo(python_type=str, is_required=True)
+    ti = TypeInfo(annotation=str, python_type=str, is_required=True, is_nullable=False)
     ctx = _ctx(left=ti, right=None, address="Person.name", extra=_PROP_EXTRA_NODE)
     issues = list(rule(ctx))
     assert len(issues) == 1
@@ -476,7 +476,7 @@ def test_property_only_in_left_fires_property_profile():
 
 def test_property_only_in_left_noop_when_right_present():
     rule = PropertyOnlyInLeftRule()
-    ti = TypeInfo(python_type=str, is_required=True)
+    ti = TypeInfo(annotation=str, python_type=str, is_required=True, is_nullable=False)
     ctx = _ctx(left=ti, right=ti, address="Person.name", extra=_PROP_EXTRA_NODE)
     assert list(rule(ctx)) == []
 
@@ -496,7 +496,9 @@ def test_property_only_in_left_noop_no_prop_name():
 
 def test_property_only_in_right_fires():
     rule = PropertyOnlyInRightRule()
-    ti = TypeInfo(python_type=int, is_required=False)
+    ti = TypeInfo(
+        annotation=int | None, python_type=int, is_required=False, is_nullable=True
+    )
     extra = {"label": "Person", "prop_name": "age", "entity_type": EntityType.NODE}
     ctx = _ctx(left=None, right=ti, address="Person.age", extra=extra)
     issues = list(rule(ctx))
@@ -508,7 +510,9 @@ def test_property_only_in_right_fires():
 
 def test_property_only_in_right_noop_when_left_present():
     rule = PropertyOnlyInRightRule()
-    ti = TypeInfo(python_type=int, is_required=False)
+    ti = TypeInfo(
+        annotation=int | None, python_type=int, is_required=False, is_nullable=True
+    )
     ctx = _ctx(left=ti, right=ti, address="Person.age", extra=_PROP_EXTRA_NODE)
     assert list(rule(ctx)) == []
 
@@ -527,8 +531,12 @@ def test_property_only_in_right_noop_no_prop_name():
 
 def test_property_type_changed_fires_type_info():
     rule = PropertyTypeChangedRule()
-    ti_left = TypeInfo(python_type=str, is_required=True)
-    ti_right = TypeInfo(python_type=int, is_required=True)
+    ti_left = TypeInfo(
+        annotation=str, python_type=str, is_required=True, is_nullable=False
+    )
+    ti_right = TypeInfo(
+        annotation=int, python_type=int, is_required=True, is_nullable=False
+    )
     ctx = _ctx(
         left=ti_left, right=ti_right, address="Person.name", extra=_PROP_EXTRA_NODE
     )
@@ -542,7 +550,7 @@ def test_property_type_changed_fires_type_info():
 
 def test_property_type_changed_noop_same_type_info():
     rule = PropertyTypeChangedRule()
-    ti = TypeInfo(python_type=str, is_required=True)
+    ti = TypeInfo(annotation=str, python_type=str, is_required=True, is_nullable=False)
     ctx = _ctx(left=ti, right=ti, address="Person.name", extra=_PROP_EXTRA_NODE)
     assert list(rule(ctx)) == []
 
@@ -580,7 +588,7 @@ def test_property_type_changed_noop_same_property_profile():
 def test_property_type_changed_noop_mixed_shape():
     """TypeInfo vs PropertyProfile must not fire (wrong comparison family)."""
     rule = PropertyTypeChangedRule()
-    ti = TypeInfo(python_type=str, is_required=True)
+    ti = TypeInfo(annotation=str, python_type=str, is_required=True, is_nullable=False)
     pp = PropertyProfile(
         name="name", present_count=3, total_count=3, observed_types=["String"]
     )
@@ -611,7 +619,7 @@ def test_property_type_changed_noop_empty_observed_types():
 
 def test_property_type_changed_noop_no_prop_name():
     rule = PropertyTypeChangedRule()
-    ti = TypeInfo(python_type=str, is_required=True)
+    ti = TypeInfo(annotation=str, python_type=str, is_required=True, is_nullable=False)
     ctx = _ctx(left=ti, right=ti, address="Person")
     assert list(rule(ctx)) == []
 
@@ -1012,12 +1020,12 @@ def test_all_emitted_issues_are_info():
         )
     )
     # Property: left only
-    ti = TypeInfo(python_type=str, is_required=True)
+    ti = TypeInfo(annotation=str, python_type=str, is_required=True, is_nullable=False)
     issues += _collect_issues(
         _ctx(left=ti, right=None, address="Person.name", extra=_PROP_EXTRA_NODE)
     )
     # Property type changed (TypeInfo)
-    ti2 = TypeInfo(python_type=int, is_required=True)
+    ti2 = TypeInfo(annotation=int, python_type=int, is_required=True, is_nullable=False)
     issues += _collect_issues(
         _ctx(left=ti, right=ti2, address="Person.name", extra=_PROP_EXTRA_NODE)
     )

@@ -365,7 +365,7 @@ class MissingPropertyRule:
             return  # no declaration or property was observed — not applicable
         if not isinstance(type_info, TypeInfo):
             return  # context is not a property address
-        if not type_info.is_required:
+        if type_info.is_nullable:
             return  # optional property missing from profile is not an error
         label: str = context.extra[LABEL]
         prop_name: str = context.extra[PROP_NAME]
@@ -425,7 +425,7 @@ class PropertyIncompleteRule:
             prop_profile, PropertyProfile
         ):
             return  # need both sides as proper types
-        if not (type_info.is_required and prop_profile.completeness < 1.0):
+        if not (not type_info.is_nullable and prop_profile.completeness < 1.0):
             return
         label: str = context.extra[LABEL]
         prop_name: str = context.extra[PROP_NAME]
@@ -589,7 +589,7 @@ class PropertyConstraintPresenceRule:
         entity_type: EntityType = context.extra[ENTITY_TYPE]
         entity_id = f"{label}.{prop_name}"
 
-        if type_info.is_required:
+        if not type_info.is_nullable:
             if constraint_required is False:
                 yield ValidationIssue(
                     code="PROPERTY_UNCONSTRAINED",

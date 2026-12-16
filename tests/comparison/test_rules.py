@@ -405,7 +405,9 @@ def test_missing_property_rule_code_and_severity():
     rule = MissingPropertyRule()
     ctx = _ctx(
         address="Person.score",
-        left=TypeInfo(python_type=int, is_required=True),
+        left=TypeInfo(
+            annotation=int, python_type=int, is_required=True, is_nullable=False
+        ),
         right=None,
         extra={"label": "Person", "prop_name": "score", "entity_type": EntityType.NODE},
     )
@@ -457,7 +459,9 @@ def test_property_incomplete_rule_code_and_severity():
     # declared required=True, observed present_count < total_count → incomplete
     ctx = _ctx(
         address="Person.age",
-        left=TypeInfo(python_type=int, is_required=True),
+        left=TypeInfo(
+            annotation=int, python_type=int, is_required=True, is_nullable=False
+        ),
         right=PropertyProfile(name="age", present_count=1, total_count=2),
         extra={"label": "Person", "prop_name": "age", "entity_type": EntityType.NODE},
     )
@@ -473,7 +477,9 @@ def test_property_incomplete_rule_no_issue_when_complete():
     rule = PropertyIncompleteRule()
     ctx = _ctx(
         address="Person.name",
-        left=TypeInfo(python_type=str, is_required=True),
+        left=TypeInfo(
+            annotation=str, python_type=str, is_required=True, is_nullable=False
+        ),
         right=PropertyProfile(name="name", present_count=2, total_count=2),
         extra={"label": "Person", "prop_name": "name", "entity_type": EntityType.NODE},
     )
@@ -486,7 +492,9 @@ def test_property_incomplete_rule_no_issue_when_not_required():
     rule = PropertyIncompleteRule()
     ctx = _ctx(
         address="Person.age",
-        left=TypeInfo(python_type=int, is_required=False),
+        left=TypeInfo(
+            annotation=int | None, python_type=int, is_required=False, is_nullable=True
+        ),
         right=PropertyProfile(name="age", present_count=1, total_count=2),
         extra={"label": "Person", "prop_name": "age", "entity_type": EntityType.NODE},
     )
@@ -509,7 +517,9 @@ def test_property_type_mismatch_rule_code_and_severity():
     # declared str, observed Long (maps to int) → mismatch
     ctx = _ctx(
         address="Person.age",
-        left=TypeInfo(python_type=str, is_required=True),
+        left=TypeInfo(
+            annotation=str, python_type=str, is_required=True, is_nullable=False
+        ),
         right=PropertyProfile(
             name="age",
             present_count=2,
@@ -530,7 +540,9 @@ def test_property_type_mismatch_rule_no_issue_when_types_match():
     rule = PropertyTypeMismatchRule()
     ctx = _ctx(
         address="Person.name",
-        left=TypeInfo(python_type=str, is_required=True),
+        left=TypeInfo(
+            annotation=str, python_type=str, is_required=True, is_nullable=False
+        ),
         right=PropertyProfile(
             name="name",
             present_count=2,
@@ -556,7 +568,9 @@ def test_property_type_mismatch_empty_counts_byte_for_byte_today():
     rule = PropertyTypeMismatchRule()
     ctx = _ctx(
         address="Person.age",
-        left=TypeInfo(python_type=str, is_required=True),
+        left=TypeInfo(
+            annotation=str, python_type=str, is_required=True, is_nullable=False
+        ),
         right=PropertyProfile(
             name="age",
             present_count=2,
@@ -582,7 +596,9 @@ def test_property_type_mismatch_systematic_share_is_error():
     rule = PropertyTypeMismatchRule()
     ctx = _ctx(
         address="Person.age",
-        left=TypeInfo(python_type=str, is_required=True),
+        left=TypeInfo(
+            annotation=str, python_type=str, is_required=True, is_nullable=False
+        ),
         right=PropertyProfile(
             name="age",
             present_count=100,
@@ -608,7 +624,9 @@ def test_property_type_mismatch_negligible_share_is_warning():
     rule = PropertyTypeMismatchRule()
     ctx = _ctx(
         address="Person.age",
-        left=TypeInfo(python_type=str, is_required=True),
+        left=TypeInfo(
+            annotation=str, python_type=str, is_required=True, is_nullable=False
+        ),
         right=PropertyProfile(
             name="age",
             present_count=1000,
@@ -631,7 +649,9 @@ def test_property_type_mismatch_share_at_threshold_is_error():
     rule = PropertyTypeMismatchRule(severity_threshold=0.05)
     ctx = _ctx(
         address="Person.age",
-        left=TypeInfo(python_type=str, is_required=True),
+        left=TypeInfo(
+            annotation=str, python_type=str, is_required=True, is_nullable=False
+        ),
         right=PropertyProfile(
             name="age",
             present_count=100,
@@ -651,7 +671,9 @@ def test_property_type_mismatch_per_off_type_share_with_multiple_mismatches():
     rule = PropertyTypeMismatchRule(severity_threshold=0.05)
     ctx = _ctx(
         address="Person.age",
-        left=TypeInfo(python_type=str, is_required=True),
+        left=TypeInfo(
+            annotation=str, python_type=str, is_required=True, is_nullable=False
+        ),
         right=PropertyProfile(
             name="age",
             present_count=100,
@@ -678,7 +700,9 @@ def test_property_type_mismatch_off_type_absent_from_populated_counts_is_legacy_
     rule = PropertyTypeMismatchRule(severity_threshold=0.05)
     ctx = _ctx(
         address="Person.age",
-        left=TypeInfo(python_type=str, is_required=True),
+        left=TypeInfo(
+            annotation=str, python_type=str, is_required=True, is_nullable=False
+        ),
         # 'Double' is observed as an off-type but absent from the counts map.
         right=PropertyProfile(
             name="age",
@@ -707,7 +731,9 @@ def test_property_type_mismatch_matching_types_excluded_from_share():
     rule = PropertyTypeMismatchRule(severity_threshold=0.05)
     ctx = _ctx(
         address="Person.name",
-        left=TypeInfo(python_type=str, is_required=True),
+        left=TypeInfo(
+            annotation=str, python_type=str, is_required=True, is_nullable=False
+        ),
         # only 'Long' is off-type; 'String' matches and stays silent.
         right=PropertyProfile(
             name="name",
@@ -1329,7 +1355,9 @@ def test_property_incomplete_rule_fires_on_completeness_below_one():
     rule = PropertyIncompleteRule()
     ctx = _ctx(
         address="Person.age",
-        left=TypeInfo(python_type=int, is_required=True),
+        left=TypeInfo(
+            annotation=int, python_type=int, is_required=True, is_nullable=False
+        ),
         right=PropertyProfile(name="age", present_count=3, total_count=5),
         extra={"label": "Person", "prop_name": "age", "entity_type": EntityType.NODE},
     )
@@ -1349,7 +1377,12 @@ def _constraint_ctx(
 ) -> RuleContext:
     return _ctx(
         address="Person.name",
-        left=TypeInfo(python_type=str, is_required=is_required),
+        left=TypeInfo(
+            annotation=str if is_required else str | None,
+            python_type=str,
+            is_required=is_required,
+            is_nullable=not is_required,
+        ),
         right=PropertyProfile(
             name="name",
             present_count=5,
@@ -1413,7 +1446,9 @@ def test_constraint_presence_rule_optional_false_or_none_silent():
 def _enum_ctx(distribution: BoundedDistribution | None) -> RuleContext:
     return _ctx(
         address="Person.status",
-        left=TypeInfo(python_type=_Status, is_required=True),
+        left=TypeInfo(
+            annotation=_Status, python_type=_Status, is_required=True, is_nullable=False
+        ),
         right=PropertyProfile(
             name="status",
             present_count=5,
@@ -1485,7 +1520,9 @@ def test_enum_value_rule_silent_for_non_enum_property():
     rule = PropertyEnumValueRule()
     ctx = _ctx(
         address="Person.name",
-        left=TypeInfo(python_type=str, is_required=True),
+        left=TypeInfo(
+            annotation=str, python_type=str, is_required=True, is_nullable=False
+        ),
         right=PropertyProfile(
             name="name",
             present_count=5,
@@ -1586,7 +1623,12 @@ def test_enum_value_rule_complete_histogram_still_reports_unobserved():
 def _type_ctx(python_type: type, observed_types: list[str]) -> RuleContext:
     return _ctx(
         address="Movie.genre",
-        left=TypeInfo(python_type=python_type, is_required=True),
+        left=TypeInfo(
+            annotation=python_type,
+            python_type=python_type,
+            is_required=True,
+            is_nullable=False,
+        ),
         right=PropertyProfile(
             name="genre",
             present_count=10,

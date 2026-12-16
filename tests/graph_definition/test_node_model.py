@@ -1,12 +1,25 @@
 """Tests for orthograph.graph_definition.node_model -- NodeModel base class."""
 
-from typing import ClassVar, Optional
+from typing import ClassVar, Optional, cast
 
 import pytest
 from pydantic import Field
 
 from orthograph.graph_definition.exceptions import MissingClassVarError
 from orthograph.graph_definition.models import NodeModel
+
+
+@pytest.mark.parametrize("default", ["fixed", Field(default_factory=lambda: "made")])
+def test_non_nullable_uid_accepts_input_defaults(default: object) -> None:
+    """Literal and factory defaults do not weaken a non-nullable UID contract."""
+
+    class Parent(NodeModel):
+        __label__ = "Parent"
+        __uid_field__ = "uid"
+        uid: str
+
+    child = type("Child", (Parent,), {"__annotations__": {"uid": str}, "uid": default})
+    assert cast(type[NodeModel], child).get_property_specs()["uid"].is_nullable is False
 
 
 # --- NodeModel definition tests ---
