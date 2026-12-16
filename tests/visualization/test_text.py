@@ -210,11 +210,20 @@ def test_model_to_text_node_types(graph_definition: GraphDefinition) -> None:
     assert "Movie" in text
 
 
-def test_model_to_text_properties(graph_definition: GraphDefinition) -> None:
+@pytest.mark.parametrize(
+    "expected",
+    [
+        "name: str (required input, non-nullable) [UID]",
+        "age: int (required input, non-nullable)",
+        "email: str (defaulted input, nullable) = None",
+    ],
+)
+def test_model_to_text_properties(
+    graph_definition: GraphDefinition, expected: str
+) -> None:
+    """Each property independently renders its input and stored-value semantics."""
     text = model_to_text(graph_definition)
-    assert "name: str (required input, non-nullable) [UID]" in text
-    assert "age: int (required input, non-nullable)" in text
-    assert "email: str (defaulted input, nullable) = None" in text
+    assert expected in text
 
 
 def test_model_to_text_uid_marked(graph_definition: GraphDefinition) -> None:
