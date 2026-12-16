@@ -251,6 +251,11 @@ follow-ups retain the unresolved contract questions:
   completeness contract before partial-batch guarantees can be made; define how
   presence, cardinality and missing partitions relate to completeness/accumulation.
 
+Both follow-ups must audit documentation, tutorials, tests and fixtures when their
+behavior or interfaces change. For #51, the in-memory how-to supplies concrete
+unique/ambiguous UID-only examples; the existing multi-shape tutorial addresses
+profile/database comparison, whose contract is unchanged here.
+
 ---
 
 ## Consequences
