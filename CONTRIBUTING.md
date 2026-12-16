@@ -97,7 +97,7 @@ Understanding the project layout will help you navigate the codebase:
 - **tests/** - Test suite (run with `pytest`)
 - **docs/** - Documentation (Sphinx or similar)
 - **notebooks/** - Jupyter notebooks for examples and experimentation
-- **pyproject.toml** - Project metadata and dependencies
+- **pyproject.toml** - Project metadata, dependencies, and tool configuration
 - **.pre-commit-config.yaml** - Pre-commit hooks configuration
 
 ## Development Guidelines
@@ -106,10 +106,17 @@ Understanding the project layout will help you navigate the codebase:
 
 The project uses:
 - **ruff** - Fast Python linter (configured via pre-commit hooks)
-- **mypy** - Static type checking (see mypy.ini)
+- **mypy** - Static type checking (configured in `pyproject.toml` under `[tool.mypy]` and `[[tool.mypy.overrides]]`)
 - **pytest** - Testing framework
 
 All of these checks run automatically via pre-commit hooks when you commit. Make sure they pass before pushing.
+
+Mypy automatically discovers `pyproject.toml` from the repository root; there is
+no separate `mypy.ini`. Keep global options and the `pydantic.mypy` plugin in
+`[tool.mypy]`, and keep package-specific exceptions in `[[tool.mypy.overrides]]`.
+Run `pre-commit run --all-files` when changing type-checker configuration so the
+existing mypy hook actually checks Python files; config-only commits may skip it.
+The hook and CI commands do not need an explicit `--config-file` argument.
 
 ### Testing
 

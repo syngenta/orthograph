@@ -48,6 +48,8 @@ htmlcov/
 .coverage.*
 coverage.xml
 *.cover
+/.coverage
+/coverage.json
 
 # Mypy cache
 .mypy_cache/
@@ -58,5 +60,7 @@ coverage.xml
 # Hypothesis testing cache
 .hypothesis/
 
-# OpenCode temp planning artefacts (never commit)
+# OpenCode working documents
 .opencode/
+/opencode.jsonc
+/.tmp/
