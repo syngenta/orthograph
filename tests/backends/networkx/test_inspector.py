@@ -19,6 +19,7 @@ from orthograph.graph_profile.models import (
     CardinalityStats,
     PartitionedCardinalityRow,
     PartitionKey,
+    RelationshipTypeProfile,
     RelTypeKey,
 )
 from orthograph.profile import inspect_networkx
@@ -126,28 +127,43 @@ def test_cardinality_exact_triple_population(
     )
 
 
-def test_zero_degree_preserves_relationship_measurements() -> None:
-    """Adding zero-degree sources never dilutes edge counts or property statistics."""
-    graph = _zero_degree_graph()
-    graph.add_node("city", __label__="City")
-    graph.add_edge("op2", "city", __label__="HAS_OUTPUT", weight=99)
-    relationship = inspect_networkx(graph, value_counts_top_n=10).rel_type_profiles[
-        "Operation:HAS_OUTPUT:Sample"
-    ]
-    weight = relationship.property_profiles["weight"]
-    assert (
-        relationship.count,
-        weight.present_count,
-        weight.total_count,
-        weight.observed_type_counts,
-        weight.value_distribution,
-    ) == (
-        1,
-        1,
-        1,
-        {"int": 1},
-        BoundedDistribution(count=1, histogram={"7": 1}),
-    )
+def test_zero_degree_preserves_relationship_count(
+    zero_degree_relationship: RelationshipTypeProfile,
+) -> None:
+    """Zero-degree sources do not dilute the exact-triple relationship count."""
+    assert zero_degree_relationship.count == 1
+
+
+def test_zero_degree_preserves_property_present_count(
+    zero_degree_relationship: RelationshipTypeProfile,
+) -> None:
+    """Zero-degree sources do not dilute exact-triple property presence counts."""
+    assert zero_degree_relationship.property_profiles["weight"].present_count == 1
+
+
+def test_zero_degree_preserves_property_total_count(
+    zero_degree_relationship: RelationshipTypeProfile,
+) -> None:
+    """Property totals count exact-triple edges rather than eligible source nodes."""
+    assert zero_degree_relationship.property_profiles["weight"].total_count == 1
+
+
+def test_zero_degree_preserves_property_type_counts(
+    zero_degree_relationship: RelationshipTypeProfile,
+) -> None:
+    """Unrelated endpoint shapes do not contribute to property type counts."""
+    assert zero_degree_relationship.property_profiles[
+        "weight"
+    ].observed_type_counts == {"int": 1}
+
+
+def test_zero_degree_preserves_property_value_distribution(
+    zero_degree_relationship: RelationshipTypeProfile,
+) -> None:
+    """Unrelated endpoint shapes do not contribute to property value distributions."""
+    assert zero_degree_relationship.property_profiles[
+        "weight"
+    ].value_distribution == BoundedDistribution(count=1, histogram={"7": 1})
 
 
 @pytest.mark.parametrize("source_cardinality", ["0..*", "1..*"])
