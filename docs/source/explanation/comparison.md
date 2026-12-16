@@ -81,7 +81,13 @@ against its observed counterpart and emits zero or more `ValidationIssue` object
   Python type?
 - Cardinality bounds — do the observed degree statistics fall within the
   declared `CardinalitySpec`?
-- Property presence / optionality — is a required property always present?
+- Stored-property presence — is a non-nullable property always present?
+
+Input requiredness and stored presence are independent. `value: str = "ready"`
+is optional in input but non-nullable in the graph; `value: str | None` is required
+in input but permits missing/null stored values. Missing-property ERROR,
+`PROPERTY_INCOMPLETE` WARNING and the constraint-presence rules use nullability,
+not whether Pydantic has a default. Entity optionality and cardinality are unchanged.
 
 The rule set is injected into the engine as a list — adding a new check means
 adding a function to `rules.py`, not editing the engine.
@@ -93,6 +99,12 @@ engine applies **diff rules** (`src/orthograph/comparison/diff_rules.py`).
 These rules compare corresponding aspects on both sides and emit a drift signal
 when they differ (e.g. `PROPERTY_TYPE_CHANGED`, `CARDINALITY_CHANGED`,
 `ENDPOINTS_CHANGED` for a directed-flag delta).
+
+Definition↔definition `PROPERTY_TYPE_CHANGED` (INFO) includes full annotation and
+nullability drift, including `list[str]` → `list[int]` and union-member changes.
+Changing only input requiredness, a literal default or a default factory produces
+no drift finding. Profile↔profile type comparisons continue to compare observed
+types and are unchanged.
 
 ### Step 5 — Result assembly
 

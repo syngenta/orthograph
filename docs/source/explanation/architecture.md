@@ -178,8 +178,13 @@ address** in the structure:
 |---|---|---|---|
 | node label | `(label)` | exists in the definition | a node-type profile |
 | relationship type | `(source, label, target)` | exists in the definition | a relationship-type profile |
-| property | `(label, property)` | a declared type/required flag | a measured completeness & type distribution |
+| property | `(label, property)` | a declared annotation/nullability contract | a measured completeness & type distribution |
 | cardinality | `(label, rel_type)` | a declared cardinality | measured cardinality statistics |
+
+Field metadata comes from completed Pydantic `model_fields`, rather than raw type
+hints. It separates input requiredness, nullability, effective annotation and
+unevaluated defaults/factories. Stored-property checks use nullability; generated
+input models retain Pydantic input semantics. See {ref}`field-semantics`.
 
 Because both sides agree on the address, comparison is a **structural walk over
 a shared key space**, not bespoke per-aspect matching code. Two payoffs follow:
