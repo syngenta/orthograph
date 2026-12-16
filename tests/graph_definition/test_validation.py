@@ -544,6 +544,32 @@ def test_ambiguity_diagnostics_are_deterministic_and_actionable(
     )
 
 
+def test_undirected_distinct_pairs_share_signature_but_remain_ambiguous() -> None:
+    """Two undirected endpoint pairs are distinct even with one declared signature."""
+    result = validate_data(
+        identity_definition(shapes=(("Source", "Target", False),)),
+        [
+            {"__label__": label, "uid": uid, "kind": "node"}
+            for label in ("Target", "Source")
+            for uid in ("b", "a")
+        ],
+        [{"__label__": "LINK", "__source_uid__": "a", "__target_uid__": "b"}],
+    )
+    assert [
+        (issue.code, issue.context.get("reason"), issue.context.get("candidates"))
+        for issue in result.errors
+    ] == [
+        (
+            "AMBIGUOUS_REFERENCE",
+            "multiple_endpoint_pairs",
+            [
+                "Source:LINK:Target: Source(str, 'a') -> Target(str, 'b')",
+                "Source:LINK:Target: Source(str, 'b') -> Target(str, 'a')",
+            ],
+        ),
+    ]
+
+
 def test_quarantined_reference_with_missing_other_endpoint_names_shapes(
     overloaded_definition: GraphDefinition,
 ) -> None:
