@@ -42,7 +42,7 @@ _Partition = tuple[_EndpointProps, _EndpointProps]
 # Maps (uid, rel_label) → {partition → count}.  Key: the counted node's uid
 # paired with the relationship label; value: per-partition degree counts.
 # Populated only for sides whose cardinality is ConditionalCardinality.
-_PartitionCounts = dict[tuple[NodeIdentity, str], dict[_Partition, int]]
+_PartitionCounts = dict[tuple[NodeIdentity, str, str], dict[_Partition, int]]
 
 
 @dataclass(frozen=True)
@@ -626,6 +626,7 @@ def _accumulate_partition(
     partitioned: _PartitionCounts,
     uid: NodeIdentity,
     rel_label: str,
+    side: str,
     card: ConditionalCardinality,
     src_node: "_IndexedNode | None",
     tgt_node: "_IndexedNode | None",
@@ -636,7 +637,7 @@ def _accumulate_partition(
     The count is keyed by *uid* (the counted node for this side).
     """
     partition = _absolute_partition(card, src_node, tgt_node)
-    partitioned[(uid, rel_label)][partition] += 1
+    partitioned[(uid, rel_label, side)][partition] += 1
 
 
 def _partition_counts(
@@ -664,6 +665,7 @@ def _partition_counts(
                 partitioned,
                 src_uid,
                 label,
+                "source",
                 src_card,
                 src_node,
                 tgt_node,
@@ -674,6 +676,7 @@ def _partition_counts(
                 partitioned,
                 tgt_uid,
                 label,
+                "target",
                 tgt_card,
                 src_node,
                 tgt_node,
@@ -785,7 +788,7 @@ def _check_node_cardinality(
             constant_count=(undirected if is_undirected else outgoing).get(
                 (uid, rel_type.rel_key()), 0
             ),
-            observed_partitions=partitioned.get((uid, rel_type.rel_key()), {}),
+            observed_partitions=partitioned.get((uid, rel_type.rel_key(), "source"), {}),
             total=outgoing.get((uid, rel_type.rel_key()), 0),
         )
 
@@ -801,7 +804,7 @@ def _check_node_cardinality(
             rel_type.target_cardinality(),
             direction="incoming",
             constant_count=incoming.get((uid, rel_type.rel_key()), 0),
-            observed_partitions=partitioned.get((uid, rel_type.rel_key()), {}),
+            observed_partitions=partitioned.get((uid, rel_type.rel_key(), "target"), {}),
             total=incoming.get((uid, rel_type.rel_key()), 0),
         )
 

@@ -6,9 +6,62 @@ import pytest
 
 from orthograph.graph_definition.graph_definition import GraphDefinition
 from orthograph.graph_definition.models import (
+    CardinalitySpec,
+    ConditionalCardinality,
     NodeModel,
     RelationshipModel,
 )
+
+
+class IdentitySource(NodeModel):
+    """Source node with raw scalar UID variants and a discriminator."""
+
+    __label__ = "Source"
+    __uid_field__ = "uid"
+    uid: str | int | float | bool
+    kind: str
+    score: int = 0
+
+
+class IdentityTarget(IdentitySource):
+    """Target node sharing the UID property contract but not its label."""
+
+    __label__ = "Target"
+
+
+class IdentityOther(IdentitySource):
+    """Third endpoint label for overloaded relationship shapes."""
+
+    __label__ = "Other"
+
+
+def identity_definition(
+    shapes: tuple[tuple[str, str, bool], ...] = (("Source", "Target", True),),
+    source_cardinality: str | CardinalitySpec | ConditionalCardinality = "0..*",
+    target_cardinality: str | CardinalitySpec | ConditionalCardinality = "0..*",
+) -> GraphDefinition:
+    """Build label-scoped UID tests with configurable relationship shapes and bounds."""
+    relationships = [
+        type(
+            f"IdentityLink{index}",
+            (RelationshipModel,),
+            {
+                "__label__": "LINK",
+                "__source_label__": source,
+                "__target_label__": target,
+                "__directed__": directed,
+                "__source_cardinality__": source_cardinality,
+                "__target_cardinality__": target_cardinality,
+                "__annotations__": {"weight": int},
+                "weight": 0,
+            },
+        )
+        for index, (source, target, directed) in enumerate(shapes)
+    ]
+    return GraphDefinition(
+        name="Identity", node_types=[IdentitySource, IdentityTarget, IdentityOther],
+        relationship_types=relationships,
+    )
 
 
 # ---------------------------------------------------------------------------

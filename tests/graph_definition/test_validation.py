@@ -29,6 +29,7 @@ from tests.graph_definition.conftest import (  # noqa: F401 — re-exported for 
     LivesIn,
     Movie,
     Person,
+    identity_definition,
 )
 
 
@@ -53,6 +54,130 @@ def test_null_endpoint_is_diagnosed_as_invalid_uid(
         [], [{"__label__": "DIRECTED", "__source_uid__": None, "__target_uid__": "x"}]
     )
     assert "INVALID_UID" in {issue.code for issue in result.errors}
+
+
+def test_raw_uid_runtime_types_have_independent_degrees() -> None:
+    """The four raw UIDs 1, '1', 1.0 and True never share identity or degree."""
+    definition = identity_definition(source_cardinality="1..1", target_cardinality="1..1")
+    uids = [1, "1", 1.0, True]
+    nodes = [{"__label__": label, "uid": uid, "kind": label}
+             for label in ("Source", "Target") for uid in uids]
+    relationships = [{"__label__": "LINK", "__source_uid__": uid, "__target_uid__": uid}
+                     for uid in uids]
+    assert GraphValidator(definition).validate(nodes, relationships).is_valid
+
+
+@pytest.mark.parametrize("uid", [None, [], {}, "missing-field"], ids=["null", "list", "dict", "absent"])
+def test_invalid_node_uid_is_diagnosed_and_unindexed(uid: object) -> None:
+    """Null, unhashable and missing natural keys receive INVALID_UID without crashing."""
+    node = {"__label__": "Source", "kind": "source"}
+    if uid != "missing-field":
+        node["uid"] = uid
+    result = GraphValidator(identity_definition()).validate_nodes([node])
+    assert "INVALID_UID" in {issue.code for issue in result.errors}
+
+
+@pytest.mark.parametrize("reference", ["1", 1.0, True])
+def test_references_are_never_coerced_to_node_uid(reference: object) -> None:
+    """A reference of a different runtime type is dangling, not a match to int 1."""
+    result = GraphValidator(identity_definition()).validate(
+        [{"__label__": "Source", "uid": 1, "kind": "source"},
+         {"__label__": "Target", "uid": "t", "kind": "target"}],
+        [{"__label__": "LINK", "__source_uid__": reference, "__target_uid__": "t"}],
+    )
+    assert [issue.code for issue in result.errors] == ["DANGLING_REFERENCE"]
+
+
+@pytest.mark.parametrize("reference", [[], {}])
+def test_unhashable_reference_is_invalid_uid(reference: object) -> None:
+    """Unhashable references are diagnosed rather than stringified or indexed."""
+    result = GraphValidator(identity_definition()).validate(
+        [], [{"__label__": "LINK", "__source_uid__": reference, "__target_uid__": "t"}]
+    )
+    assert [issue.code for issue in result.errors] == ["INVALID_UID"]
+
+
+@pytest.mark.parametrize("invalid", [{"score": "bad"}, {"extra": "bad"}])
+def test_unrelated_invalid_node_properties_do_not_hide_valid_uid(
+    invalid: dict[str, object],
+) -> None:
+    """An addressable node stays indexed when only unrelated properties are invalid."""
+    result = GraphValidator(identity_definition(source_cardinality="1..1")).validate(
+        [{"__label__": "Source", "uid": "s", "kind": "source", **invalid},
+         {"__label__": "Target", "uid": "t", "kind": "target"}],
+        [{"__label__": "LINK", "__source_uid__": "s", "__target_uid__": "t"}],
+    )
+    assert {issue.code for issue in result.errors} <= {"PROPERTY_VALIDATION_ERROR", "EXTRA_PROPERTIES"}
+
+
+def test_quarantined_duplicates_are_ambiguous_and_never_counted() -> None:
+    """All conflicting duplicates are quarantined and cannot satisfy a target floor."""
+    result = GraphValidator(identity_definition(source_cardinality="1..1", target_cardinality="1..1")).validate(
+        [{"__label__": "Source", "uid": "s", "kind": kind} for kind in ("one", "two")]
+        + [{"__label__": "Target", "uid": "t", "kind": "target"}],
+        [{"__label__": "LINK", "__source_uid__": "s", "__target_uid__": "t"}],
+    )
+    assert [(issue.code, issue.entity_id) for issue in result.errors] == [
+        ("DUPLICATE_NODE_IDENTITY", "Source:s"),
+        ("AMBIGUOUS_REFERENCE", "LINK:s->t"),
+        ("CARDINALITY_VIOLATION", "Target:t"),
+    ]
+
+
+@pytest.mark.parametrize("invalid_rel", [
+    {"__target_uid__": "ghost"},
+    {"__target_uid__": "s"},
+    {"weight": "bad"},
+    {"extra": 1},
+])
+def test_only_fully_resolved_valid_relationships_satisfy_cardinality(
+    invalid_rel: dict[str, object],
+) -> None:
+    """Dangling, wrong-type and property-invalid edges contribute no degree."""
+    result = GraphValidator(identity_definition(source_cardinality="1..1")).validate(
+        [{"__label__": "Source", "uid": "s", "kind": "source"},
+         {"__label__": "Target", "uid": "t", "kind": "target"}],
+        [{"__label__": "LINK", "__source_uid__": "s", "__target_uid__": "t", **invalid_rel}],
+    )
+    assert [issue.context["actual"] for issue in result.errors
+            if issue.code == "CARDINALITY_VIOLATION"] == [0]
+
+
+def test_multiple_shapes_resolve_uniquely_and_keep_degrees_separate() -> None:
+    """A shared relationship label counts each declared endpoint shape independently."""
+    definition = identity_definition(
+        shapes=(("Source", "Target", True), ("Source", "Other", True)),
+        source_cardinality="0..1",
+    )
+    result = GraphValidator(definition).validate(
+        [{"__label__": label, "uid": uid, "kind": label}
+         for label, uid in (("Source", "s"), ("Target", "t"), ("Other", "o"))],
+        [{"__label__": "LINK", "__source_uid__": "s", "__target_uid__": uid} for uid in ("t", "o")],
+    )
+    assert result.is_valid, result.issues
+
+
+def test_multiple_endpoint_pairs_are_ambiguous_without_first_match() -> None:
+    """Two compatible endpoint shapes are ambiguous even if both have valid properties."""
+    result = GraphValidator(identity_definition(
+        shapes=(("Source", "Target", True), ("Source", "Other", True)),
+    )).validate(
+        [{"__label__": label, "uid": "same", "kind": label} for label in ("Source", "Target", "Other")],
+        [{"__label__": "LINK", "__source_uid__": "same", "__target_uid__": "same"}],
+    )
+    assert [issue.code for issue in result.errors] == ["AMBIGUOUS_REFERENCE"]
+
+
+def test_reversed_undirected_shape_resolves_uniquely() -> None:
+    """A reversed undirected record resolves its endpoint labels before counting."""
+    result = GraphValidator(identity_definition(
+        shapes=(("Source", "Target", False),), source_cardinality="1..1",
+    )).validate(
+        [{"__label__": "Source", "uid": "s", "kind": "source"},
+         {"__label__": "Target", "uid": "t", "kind": "target"}],
+        [{"__label__": "LINK", "__source_uid__": "t", "__target_uid__": "s"}],
+    )
+    assert result.is_valid, result.issues
 
 
 # --- Validate nodes tests ---

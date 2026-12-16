@@ -25,6 +25,24 @@ from orthograph.graph_definition.models import (
     RelationshipModel,
 )
 from orthograph.graph_definition.validation import GraphValidator
+from tests.graph_definition.conftest import identity_definition
+
+
+def test_same_label_conditional_incoming_and_outgoing_are_isolated() -> None:
+    """A node's incoming partition never inflates its outgoing partition."""
+    card = ConditionalCardinality(
+        rules=(ConditionalRule(source=PropMatch({"kind": "node"}), target=PropMatch({"kind": "node"}), spec="0..1"),),
+        default="0..*",
+    )
+    result = GraphValidator(identity_definition(
+        shapes=(("Source", "Source", True),),
+        source_cardinality=card, target_cardinality=card,
+    )).validate(
+        [{"__label__": "Source", "uid": uid, "kind": "node"} for uid in ("a", "b")],
+        [{"__label__": "LINK", "__source_uid__": source, "__target_uid__": target}
+         for source, target in (("a", "b"), ("b", "a"))],
+    )
+    assert result.is_valid, result.issues
 
 
 def _spec(text: str) -> CardinalitySpec:
