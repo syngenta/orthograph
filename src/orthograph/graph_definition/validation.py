@@ -22,7 +22,7 @@ from orthograph.graph_definition.models import (
 
 
 _RelRecord = tuple[type[RelationshipModel], NodeIdentity, NodeIdentity, dict[str, Any]]
-_RawRelRecord = tuple[str, object, object, dict[str, Any]]
+_RawRelRecord = tuple[str, object, object, dict[str, Any], bool]
 _EndpointCandidate = tuple[type[RelationshipModel], NodeIdentity, NodeIdentity]
 
 _DegreeCounts = dict[tuple[NodeIdentity, str], int]
@@ -861,7 +861,7 @@ class GraphValidator:
     ) -> ValidationResult:
         """Validate relationships only (no referential checks)."""
         result, records = self._validate_and_collect_rels(relationships)
-        for label, source, target, _ in records:
+        for label, source, target, _, _ in records:
             if len(self.graph_definition.get_relationship_types_by_label(label)) > 1:
                 result.add(
                     ValidationIssue(
@@ -988,6 +988,7 @@ class GraphValidator:
 
         Single-shape properties are checked here; overloaded shapes are checked
         only after unambiguous endpoint resolution, never to choose a shape.
+        Property-invalid records retain references but cannot contribute counts.
         """
         result = ValidationResult()
         records: list[_RawRelRecord] = []
@@ -1049,11 +1050,10 @@ class GraphValidator:
                     invalid = True
             if invalid:
                 continue
-            if len(shapes) == 1 and not _validate_props(
+            properties_valid = len(shapes) != 1 or _validate_props(
                 EntityType.RELATIONSHIP, entity_id, shapes[0], props, result
-            ):
-                continue
-            records.append((label, src_uid, tgt_uid, props))
+            )
+            records.append((label, src_uid, tgt_uid, props, properties_valid))
 
         return result, records
 
@@ -1073,7 +1073,7 @@ class GraphValidator:
         for node_label, uid_type, uid in identities:
             labels_by_uid[("", uid_type, uid)].add(node_label)
 
-        for label, src_uid, tgt_uid, props in rel_records:
+        for label, src_uid, tgt_uid, props, properties_valid in rel_records:
             shapes = self.graph_definition.get_relationship_types_by_label(label)
             entity_id = f"{label}:{src_uid}->{tgt_uid}"
             candidates, expected = _endpoint_candidates(
@@ -1082,8 +1082,11 @@ class GraphValidator:
             if len(candidates) == 1:
                 shape, source, target = next(iter(candidates))
                 if source not in quarantined and target not in quarantined:
-                    if len(shapes) == 1 or _validate_props(
-                        EntityType.RELATIONSHIP, entity_id, shape, props, result
+                    if properties_valid and (
+                        len(shapes) == 1
+                        or _validate_props(
+                            EntityType.RELATIONSHIP, entity_id, shape, props, result
+                        )
                     ):
                         resolved.append((shape, source, target, props))
                     continue

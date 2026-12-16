@@ -209,6 +209,36 @@ def test_only_fully_resolved_valid_relationships_satisfy_cardinality(
     ] == [0]
 
 
+@pytest.mark.parametrize("quarantined", [True, False], ids=["quarantined", "dangling"])
+def test_property_invalid_relationship_retains_reference_diagnostics(
+    quarantined: bool,
+) -> None:
+    """Property errors do not suppress endpoint errors or satisfy cardinality floors."""
+    result = GraphValidator(identity_definition(target_cardinality="1..1")).validate(
+        [{"__label__": "Source", "uid": "s", "kind": kind} for kind in ("one", "two")]
+        * quarantined
+        + [{"__label__": "Target", "uid": "t", "kind": "target"}],
+        [
+            {
+                "__label__": "LINK",
+                "__source_uid__": "s",
+                "__target_uid__": "t",
+                "weight": "bad",
+            }
+        ],
+    )
+    assert [(issue.code, issue.context.get("actual")) for issue in result.errors] == (
+        [("DUPLICATE_NODE_IDENTITY", None)] if quarantined else []
+    ) + [
+        ("PROPERTY_VALIDATION_ERROR", None),
+        (
+            "AMBIGUOUS_REFERENCE" if quarantined else "DANGLING_REFERENCE",
+            None if quarantined else [],
+        ),
+        ("CARDINALITY_VIOLATION", 0),
+    ]
+
+
 def test_multiple_shapes_resolve_uniquely_and_keep_degrees_separate() -> None:
     """A shared relationship label counts each declared endpoint shape independently."""
     definition = identity_definition(
