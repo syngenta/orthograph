@@ -158,12 +158,28 @@ def _unresolved_reference_issues(
                 message=(
                     f"{role.capitalize()} node {uid!r}: "
                     f"{code.lower().replace('_', ' ')}"
+                    + (
+                        "; correct duplicate node identities in the supplied batch."
+                        if code == "AMBIGUOUS_REFERENCE"
+                        else ""
+                    )
                 ),
                 context={
                     "uid": uid,
                     "role": role,
                     "actual": sorted(actual),
                     "expected": sorted(expected[index]),
+                    **(
+                        {
+                            "reason": "quarantined_identity",
+                            "remediation": (
+                                "Correct duplicate node identities "
+                                "in the supplied batch."
+                            ),
+                        }
+                        if code == "AMBIGUOUS_REFERENCE"
+                        else {}
+                    ),
                 },
             )
         )
@@ -178,6 +194,52 @@ def _unresolved_reference_issues(
             )
         )
     return issues
+
+
+def _ambiguous_endpoint_issue(
+    label: str,
+    src_uid: object,
+    tgt_uid: object,
+    candidates: set[_EndpointCandidate],
+    quarantined: set[NodeIdentity],
+) -> ValidationIssue:
+    """Describe candidate signatures and pairs without choosing a first match."""
+    duplicate = any(
+        source in quarantined or target in quarantined
+        for _, source, target in candidates
+    )
+    shapes = sorted({shape.rel_key() for shape, _, _ in candidates})
+    pairs = sorted(
+        f"{shape.rel_key()}: "
+        f"{source[0]}({source[1].__name__}, {source[2]!r}) -> "
+        f"{target[0]}({target[1].__name__}, {target[2]!r})"
+        for shape, source, target in candidates
+    )
+    remediation = (
+        "Correct duplicate node identities in the supplied batch."
+        if duplicate
+        else "Correct UID references or narrow the declared endpoint shapes; "
+        "relationship properties cannot select a shape."
+    )
+    reason = "quarantined_identity" if duplicate else "multiple_endpoint_pairs"
+    return ValidationIssue(
+        code="AMBIGUOUS_REFERENCE",
+        severity=Severity.ERROR,
+        entity_type=EntityType.RELATIONSHIP,
+        entity_id=f"{label}:{src_uid}->{tgt_uid}",
+        message=(
+            f"Relationship '{label}' has ambiguous endpoint identities "
+            f"({reason}); candidates: {', '.join(pairs)}. {remediation}"
+        ),
+        context={
+            "source_uid": src_uid,
+            "target_uid": tgt_uid,
+            "shapes": shapes,
+            "candidates": pairs,
+            "reason": reason,
+            "remediation": remediation,
+        },
+    )
 
 
 def _cardinality_violation_issue(
@@ -864,7 +926,13 @@ class GraphValidator:
         """Validate relationships only (no referential checks)."""
         result, records = self._validate_and_collect_rels(relationships)
         for label, source, target, _, _ in records:
-            if len(self.graph_definition.get_relationship_types_by_label(label)) > 1:
+            shapes = self.graph_definition.get_relationship_types_by_label(label)
+            if len(shapes) > 1:
+                signatures = sorted(shape.rel_key() for shape in shapes)
+                remediation = (
+                    "Supply endpoint nodes to validate_data; relationship properties "
+                    "cannot select a shape."
+                )
                 result.add(
                     ValidationIssue(
                         code="AMBIGUOUS_REFERENCE",
@@ -873,8 +941,14 @@ class GraphValidator:
                         entity_id=f"{label}:{source}->{target}",
                         message=(
                             "Nodes are required to resolve overloaded "
-                            f"relationship '{label}'"
+                            f"relationship '{label}'; declared candidates: "
+                            f"{', '.join(signatures)}. {remediation}"
                         ),
+                        context={
+                            "shapes": signatures,
+                            "reason": "nodes_required",
+                            "remediation": remediation,
+                        },
                     )
                 )
         return result
@@ -1096,21 +1170,8 @@ class GraphValidator:
                     continue
             if candidates:
                 result.add(
-                    ValidationIssue(
-                        code="AMBIGUOUS_REFERENCE",
-                        severity=Severity.ERROR,
-                        entity_type=EntityType.RELATIONSHIP,
-                        entity_id=entity_id,
-                        message=(
-                            f"Relationship '{label}' has ambiguous endpoint identities"
-                        ),
-                        context={
-                            "source_uid": src_uid,
-                            "target_uid": tgt_uid,
-                            "shapes": sorted(
-                                {shape.rel_key() for shape, _, _ in candidates}
-                            ),
-                        },
+                    _ambiguous_endpoint_issue(
+                        label, src_uid, tgt_uid, candidates, quarantined
                     )
                 )
                 continue

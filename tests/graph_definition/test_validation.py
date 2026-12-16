@@ -500,6 +500,50 @@ def test_relationship_only_overloaded_label_cannot_select_first_shape() -> None:
     assert [issue.code for issue in result.errors] == ["AMBIGUOUS_REFERENCE"]
 
 
+@pytest.mark.parametrize("duplicate", [False, True], ids=["pairs", "quarantine"])
+def test_ambiguity_diagnostics_are_deterministic_and_actionable(
+    overloaded_definition: GraphDefinition, duplicate: bool
+) -> None:
+    """Ambiguity names sorted signatures and distinguishes quarantined identities."""
+    nodes = [
+        {"__label__": label, "uid": "same", "kind": "node"}
+        for label in (
+            ("Source", "Source", "Target")
+            if duplicate
+            else ("Source", "Target", "Other")
+        )
+    ]
+    result = validate_data(
+        overloaded_definition,
+        nodes,
+        [
+            {
+                "__label__": "LINK",
+                "__source_uid__": "same",
+                "__target_uid__": "same",
+                "weight": 1,
+            }
+        ],
+    )
+    issue = next(
+        issue for issue in result.errors if issue.code == "AMBIGUOUS_REFERENCE"
+    )
+    assert (
+        issue.context.get("reason"),
+        issue.context.get("shapes"),
+        issue.context.get("remediation"),
+    ) == (
+        "quarantined_identity" if duplicate else "multiple_endpoint_pairs",
+        ["Source:LINK:Target"]
+        if duplicate
+        else ["Source:LINK:Other", "Source:LINK:Target"],
+        "Correct duplicate node identities in the supplied batch."
+        if duplicate
+        else "Correct UID references or narrow the declared endpoint shapes; "
+        "relationship properties cannot select a shape.",
+    )
+
+
 def test_overloaded_required_sibling_is_missing_in_supplied_batch(
     overloaded_definition: GraphDefinition,
     overloaded_nodes: list[dict[str, Any]],
