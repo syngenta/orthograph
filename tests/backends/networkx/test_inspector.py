@@ -4,6 +4,7 @@ import networkx as nx
 import pytest
 
 from orthograph.backends.networkx.inspector import NetworkxInspector
+from orthograph.compare import profile_to_definition
 from orthograph.graph_definition.graph_definition import GraphDefinition
 from orthograph.graph_definition.models import (
     CardinalitySpec,
@@ -46,6 +47,23 @@ def test_cardinality_includes_zero_degree_sources() -> None:
     ].cardinality_stats == CardinalityStats(
         count=2, min=0, max=1, mean=0.5, variance=0.25
     )
+
+
+@pytest.mark.parametrize(
+    ("source_cardinality", "expected_addresses"),
+    [("1..*", ["Operation:HAS_OUTPUT:Sample"]), ("0..*", [])],
+)
+def test_zero_degree_public_comparison(
+    source_cardinality: str, expected_addresses: list[str]
+) -> None:
+    """Public inspection exposes zero degrees to constant source-bound checks."""
+    definition = _operation_sample_model(source_cardinality)
+    result = profile_to_definition(inspect_networkx(_zero_degree_graph()), definition)
+    assert [
+        issue.entity_id
+        for issue in result.issues
+        if issue.code == "CARDINALITY_VIOLATION"
+    ] == expected_addresses
 
 
 def _by_key(
