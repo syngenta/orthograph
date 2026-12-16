@@ -4,6 +4,7 @@ import enum
 from typing import Any
 
 import pytest
+from pydantic import Field
 
 from orthograph.graph_definition.graph_definition import GraphDefinition
 from orthograph.graph_definition.models import (
@@ -189,6 +190,84 @@ def test_undirected_equal_uids_resolve_one_label_scoped_pair() -> None:
         [{"__label__": "LINK", "__source_uid__": "same", "__target_uid__": "same"}],
     )
     assert result.is_valid, result.issues
+
+
+def test_uid_field_invalid_value_is_unindexed() -> None:
+    """A hashable UID that fails declared field constraints is not addressable."""
+    class Keyed(NodeModel):
+        __label__ = "Keyed"
+        __uid_field__ = "uid"
+        uid: str = Field(min_length=2)
+
+    class Ref(RelationshipModel):
+        __label__ = "REF"
+        __source_label__ = "Keyed"
+        __target_label__ = "Keyed"
+
+    result = GraphValidator(GraphDefinition(
+        name="Constrained", node_types=[Keyed], relationship_types=[Ref],
+    )).validate(
+        [{"__label__": "Keyed", "uid": "x"}, {"__label__": "Keyed", "uid": "ok"}],
+        [{"__label__": "REF", "__source_uid__": "x", "__target_uid__": "ok"}],
+    )
+    assert [issue.code for issue in result.errors] == [
+        "PROPERTY_VALIDATION_ERROR", "INVALID_UID", "DANGLING_REFERENCE",
+    ]
+
+
+def test_node_only_raw_types_and_labels_are_not_duplicates() -> None:
+    """Node-only validation uses the same label and runtime-type identity contract."""
+    result = GraphValidator(identity_definition()).validate_nodes(
+        [{"__label__": label, "uid": uid, "kind": label}
+         for label in ("Source", "Target") for uid in (1, "1", 1.0, True)]
+    )
+    assert result.is_valid
+
+
+def test_duplicate_quarantine_does_not_affect_other_label_same_uid() -> None:
+    """Quarantine is label-scoped and leaves another label's zero-degree check intact."""
+    result = GraphValidator(identity_definition(target_cardinality="1..1")).validate(
+        [{"__label__": label, "uid": "same", "kind": label}
+         for label in ("Source", "Source", "Target")],
+    )
+    assert [(issue.code, issue.entity_id) for issue in result.errors] == [
+        ("DUPLICATE_NODE_IDENTITY", "Source:same"),
+        ("CARDINALITY_VIOLATION", "Target:same"),
+    ]
+
+
+def test_shape_ambiguity_is_not_resolved_by_relationship_properties() -> None:
+    """An invalid property cannot be used to choose the first compatible shape."""
+    result = GraphValidator(identity_definition(
+        shapes=(("Source", "Target", True), ("Source", "Other", True)),
+    )).validate(
+        [{"__label__": label, "uid": "same", "kind": label}
+         for label in ("Source", "Target", "Other")],
+        [{"__label__": "LINK", "__source_uid__": "same", "__target_uid__": "same", "weight": "bad"}],
+    )
+    assert [issue.code for issue in result.errors] == ["AMBIGUOUS_REFERENCE"]
+
+
+def test_unique_overloaded_shape_validates_properties_before_counting() -> None:
+    """A uniquely resolved overloaded shape still rejects invalid relationship properties."""
+    result = GraphValidator(identity_definition(
+        shapes=(("Source", "Target", True), ("Source", "Other", True)),
+    )).validate(
+        [{"__label__": "Source", "uid": "s", "kind": "source"},
+         {"__label__": "Other", "uid": "o", "kind": "other"}],
+        [{"__label__": "LINK", "__source_uid__": "s", "__target_uid__": "o", "weight": "bad"}],
+    )
+    assert [issue.code for issue in result.errors] == ["PROPERTY_VALIDATION_ERROR"]
+
+
+def test_relationship_only_overloaded_label_cannot_select_first_shape() -> None:
+    """Without nodes a bare overloaded relationship label has no unique endpoint pair."""
+    result = GraphValidator(identity_definition(
+        shapes=(("Source", "Target", True), ("Source", "Other", True)),
+    )).validate_relationships([
+        {"__label__": "LINK", "__source_uid__": "s", "__target_uid__": "t"},
+    ])
+    assert [issue.code for issue in result.errors] == ["AMBIGUOUS_REFERENCE"]
 
 
 # --- Validate nodes tests ---

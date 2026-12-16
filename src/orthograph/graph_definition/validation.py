@@ -765,7 +765,15 @@ class GraphValidator:
         relationships: Sequence[dict[str, Any] | RelationshipModel],
     ) -> ValidationResult:
         """Validate relationships only (no referential checks)."""
-        result, _ = self._validate_and_collect_rels(relationships)
+        result, records = self._validate_and_collect_rels(relationships)
+        for label, source, target, _ in records:
+            if len(self.graph_definition.get_relationship_types_by_label(label)) > 1:
+                result.add(ValidationIssue(
+                    code="AMBIGUOUS_REFERENCE", severity=Severity.ERROR,
+                    entity_type=EntityType.RELATIONSHIP,
+                    entity_id=f"{label}:{source}->{target}",
+                    message=f"Nodes are required to resolve overloaded relationship '{label}'",
+                ))
         return result
 
     # --- Internal: node validation ---
