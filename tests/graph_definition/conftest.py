@@ -116,6 +116,15 @@ def overloaded_nodes() -> list[dict[str, Any]]:
     ]
 
 
+@pytest.fixture()
+def overloaded_collision_nodes() -> list[dict[str, Any]]:
+    """Supply distinct endpoint labels sharing the same raw UID for LINK ambiguity."""
+    return [
+        {"__label__": label, "uid": "same", "kind": "node"}
+        for label in ("Source", "Target", "Other")
+    ]
+
+
 def identity_definition(
     shapes: tuple[tuple[str, str, bool], ...] = (("Source", "Target", True),),
     source_cardinality: str | CardinalitySpec | ConditionalCardinality = "0..*",

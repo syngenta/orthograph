@@ -502,17 +502,16 @@ def test_relationship_only_overloaded_label_cannot_select_first_shape() -> None:
 
 @pytest.mark.parametrize("duplicate", [False, True], ids=["pairs", "quarantine"])
 def test_ambiguity_diagnostics_are_deterministic_and_actionable(
-    overloaded_definition: GraphDefinition, duplicate: bool
+    overloaded_definition: GraphDefinition,
+    overloaded_collision_nodes: list[dict[str, Any]],
+    duplicate: bool,
 ) -> None:
     """Ambiguity names sorted signatures and distinguishes quarantined identities."""
-    nodes = [
-        {"__label__": label, "uid": "same", "kind": "node"}
-        for label in (
-            ("Source", "Source", "Target")
-            if duplicate
-            else ("Source", "Target", "Other")
-        )
-    ]
+    nodes = (
+        [overloaded_collision_nodes[0]] * 2 + [overloaded_collision_nodes[1]]
+        if duplicate
+        else overloaded_collision_nodes
+    )
     result = validate_data(
         overloaded_definition,
         nodes,
@@ -670,15 +669,14 @@ def test_property_invalid_overloaded_shape_is_present_but_not_counted(
 
 @pytest.mark.parametrize("endpoint", ["same", "ghost", None])
 def test_unresolved_overloaded_records_establish_no_required_shape_presence(
-    overloaded_definition: GraphDefinition, endpoint: str | None
+    overloaded_definition: GraphDefinition,
+    overloaded_collision_nodes: list[dict[str, Any]],
+    endpoint: str | None,
 ) -> None:
     """Ambiguous, dangling and invalid references establish neither overloaded shape."""
     result = validate_data(
         overloaded_definition,
-        [
-            {"__label__": label, "uid": "same", "kind": "node"}
-            for label in ("Source", "Target", "Other")
-        ],
+        overloaded_collision_nodes,
         [
             {
                 "__label__": "LINK",
@@ -697,14 +695,12 @@ def test_unresolved_overloaded_records_establish_no_required_shape_presence(
 
 def test_disjoint_properties_never_disambiguate_endpoint_pairs(
     overloaded_definition: GraphDefinition,
+    overloaded_collision_nodes: list[dict[str, Any]],
 ) -> None:
     """Target-only properties cannot choose between two possible endpoint pairs."""
     result = validate_data(
         overloaded_definition,
-        [
-            {"__label__": label, "uid": "same", "kind": "node"}
-            for label in ("Source", "Target", "Other")
-        ],
+        overloaded_collision_nodes,
         [
             {
                 "__label__": "LINK",
