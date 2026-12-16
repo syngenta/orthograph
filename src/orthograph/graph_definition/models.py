@@ -130,8 +130,8 @@ class NodeModel(_PropertySpecMixin, BaseModel):
 
     ``__uid_field__`` : ``str | None`` (default ``None``)
         Name of the property that uniquely identifies a node instance.
-        When set, the targeted field must be declared as a **required**
-        (non-nullable) property.  Set to ``None`` on a child to clear an
+        When set, the targeted field must be **non-nullable**; input defaults
+        and factories are allowed. Set to ``None`` on a child to clear an
         inherited UID.
 
     ``__optional__`` : ``bool`` (default ``True``)
@@ -164,6 +164,13 @@ class NodeModel(_PropertySpecMixin, BaseModel):
             return
 
         _assert_classvar_defined(cls, "__label__", base=NodeModel)
+
+    @classmethod
+    def __pydantic_init_subclass__(cls, **kwargs: Any) -> None:
+        """Validate final fields on Pydantic versions predating on_complete."""
+        super().__pydantic_init_subclass__(**kwargs)
+        if cls.__uid_field__ is not None:
+            _validate_uid_field(cls, cls.__uid_field__)
 
     @classmethod
     def __pydantic_on_complete__(cls) -> None:

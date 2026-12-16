@@ -9,6 +9,25 @@ from orthograph.graph_definition.exceptions import MissingClassVarError
 from orthograph.graph_definition.models import NodeModel
 
 
+def test_uid_validation_without_pydantic_completion_hook(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The completed-field subclass lifecycle validates UIDs on older Pydantic."""
+    monkeypatch.setattr(
+        NodeModel, "__pydantic_on_complete__", classmethod(lambda cls: None)
+    )
+    with pytest.raises(MissingClassVarError, match="nullable"):
+        type(
+            "InvalidUid",
+            (NodeModel,),
+            {
+                "__label__": "InvalidUid",
+                "__uid_field__": "uid",
+                "__annotations__": {"uid": str | None},
+            },
+        )
+
+
 @pytest.mark.parametrize("default", ["fixed", Field(default_factory=lambda: "made")])
 def test_non_nullable_uid_accepts_input_defaults(default: object) -> None:
     """Literal and factory defaults do not weaken a non-nullable UID contract."""
