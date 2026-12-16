@@ -59,7 +59,8 @@ def identity_definition(
         for index, (source, target, directed) in enumerate(shapes)
     ]
     return GraphDefinition(
-        name="Identity", node_types=[IdentitySource, IdentityTarget, IdentityOther],
+        name="Identity",
+        node_types=[IdentitySource, IdentityTarget, IdentityOther],
         relationship_types=relationships,
     )
 

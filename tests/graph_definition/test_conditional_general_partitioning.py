@@ -31,57 +31,100 @@ from tests.graph_definition.conftest import identity_definition
 def test_same_label_conditional_incoming_and_outgoing_are_isolated() -> None:
     """A node's incoming partition never inflates its outgoing partition."""
     card = ConditionalCardinality(
-        rules=(ConditionalRule(source=PropMatch({"kind": "node"}), target=PropMatch({"kind": "node"}), spec="0..1"),),
+        rules=(
+            ConditionalRule(
+                source=PropMatch({"kind": "node"}),
+                target=PropMatch({"kind": "node"}),
+                spec="0..1",
+            ),
+        ),
         default="0..*",
     )
-    result = GraphValidator(identity_definition(
-        shapes=(("Source", "Source", True),),
-        source_cardinality=card, target_cardinality=card,
-    )).validate(
+    result = GraphValidator(
+        identity_definition(
+            shapes=(("Source", "Source", True),),
+            source_cardinality=card,
+            target_cardinality=card,
+        )
+    ).validate(
         [{"__label__": "Source", "uid": uid, "kind": "node"} for uid in ("a", "b")],
-        [{"__label__": "LINK", "__source_uid__": source, "__target_uid__": target}
-         for source, target in (("a", "b"), ("b", "a"))],
+        [
+            {"__label__": "LINK", "__source_uid__": source, "__target_uid__": target}
+            for source, target in (("a", "b"), ("b", "a"))
+        ],
     )
     assert result.is_valid, result.issues
 
 
 @pytest.mark.parametrize("connected", [True, False])
 def test_equal_uids_preserve_both_absolute_endpoint_partitions(connected: bool) -> None:
-    """Equal UIDs retain absolute source/target discriminators and missing partitions."""
+    """Equal UIDs retain absolute discriminators and missing-partition checks."""
     card = ConditionalCardinality(
-        rules=(ConditionalRule(
-            source=PropMatch({"kind": "producer"}),
-            target=PropMatch({"kind": "artifact"}), spec="1..1",
-        ),), default="0..*",
+        rules=(
+            ConditionalRule(
+                source=PropMatch({"kind": "producer"}),
+                target=PropMatch({"kind": "artifact"}),
+                spec="1..1",
+            ),
+        ),
+        default="0..*",
     )
-    result = GraphValidator(identity_definition(
-        source_cardinality=card, target_cardinality=card,
-    )).validate(
-        [{"__label__": "Source", "uid": "same", "kind": "producer"},
-         {"__label__": "Target", "uid": "same", "kind": "artifact"}],
-        [{"__label__": "LINK", "__source_uid__": "same", "__target_uid__": "same"}] if connected else [],
+    result = GraphValidator(
+        identity_definition(
+            source_cardinality=card,
+            target_cardinality=card,
+        )
+    ).validate(
+        [
+            {"__label__": "Source", "uid": "same", "kind": "producer"},
+            {"__label__": "Target", "uid": "same", "kind": "artifact"},
+        ],
+        [{"__label__": "LINK", "__source_uid__": "same", "__target_uid__": "same"}]
+        if connected
+        else [],
     )
-    assert [(issue.context["direction"], issue.context["source_kind"],
-             issue.context["target_kind"], issue.context["actual"])
-            for issue in result.errors] == ([] if connected else [
-                ("outgoing", "producer", "artifact", 0),
-                ("incoming", "producer", "artifact", 0),
-            ])
+    assert [
+        (
+            issue.context["direction"],
+            issue.context["source_kind"],
+            issue.context["target_kind"],
+            issue.context["actual"],
+        )
+        for issue in result.errors
+    ] == (
+        []
+        if connected
+        else [
+            ("outgoing", "producer", "artifact", 0),
+            ("incoming", "producer", "artifact", 0),
+        ]
+    )
 
 
 def test_conditional_partitions_are_isolated_by_relationship_shape() -> None:
     """Two same-label shapes cannot inflate each other's observed partition count."""
     card = ConditionalCardinality(
-        rules=(ConditionalRule(source=PropMatch({"kind": "producer"}), target=PropMatch(), spec="0..1"),),
+        rules=(
+            ConditionalRule(
+                source=PropMatch({"kind": "producer"}), target=PropMatch(), spec="0..1"
+            ),
+        ),
         default="0..*",
     )
-    result = GraphValidator(identity_definition(
-        shapes=(("Source", "Target", True), ("Source", "Other", True)),
-        source_cardinality=card,
-    )).validate(
-        [{"__label__": label, "uid": uid, "kind": "producer"}
-         for label, uid in (("Source", "s"), ("Target", "t"), ("Other", "o"))],
-        [{"__label__": "LINK", "__source_uid__": "s", "__target_uid__": target} for target in ("t", "o")],
+    result = GraphValidator(
+        identity_definition(
+            shapes=(("Source", "Target", True), ("Source", "Other", True)),
+            source_cardinality=card,
+        )
+    ).validate(
+        [
+            {"__label__": label, "uid": uid, "kind": "producer"}
+            for label, uid in (("Source", "s"), ("Target", "t"), ("Other", "o"))
+        ],
+        [
+            {"__label__": "LINK", "__source_uid__": "s", "__target_uid__": target}
+            for target in ("t", "o")
+        ],
     )
     assert result.is_valid, result.issues
 
@@ -89,18 +132,34 @@ def test_conditional_partitions_are_isolated_by_relationship_shape() -> None:
 def test_quarantined_endpoint_leaves_declared_partition_missing() -> None:
     """Ambiguous references never contribute an observed absolute endpoint partition."""
     card = ConditionalCardinality(
-        rules=(ConditionalRule(source=PropMatch({"kind": "producer"}), target=PropMatch({"kind": "artifact"}), spec="1..1"),),
+        rules=(
+            ConditionalRule(
+                source=PropMatch({"kind": "producer"}),
+                target=PropMatch({"kind": "artifact"}),
+                spec="1..1",
+            ),
+        ),
         default="0..*",
     )
     result = GraphValidator(identity_definition(source_cardinality=card)).validate(
         [{"__label__": "Source", "uid": "same", "kind": "producer"}]
-        + [{"__label__": "Target", "uid": "same", "kind": kind} for kind in ("artifact", "other")],
+        + [
+            {"__label__": "Target", "uid": "same", "kind": kind}
+            for kind in ("artifact", "other")
+        ],
         [{"__label__": "LINK", "__source_uid__": "same", "__target_uid__": "same"}],
     )
-    assert [(issue.context["source_kind"], issue.context["target_kind"], issue.context["actual"])
-            for issue in result.errors if issue.code == "CARDINALITY_VIOLATION"] == [
-                ("producer", "artifact", 0),
-            ]
+    assert [
+        (
+            issue.context["source_kind"],
+            issue.context["target_kind"],
+            issue.context["actual"],
+        )
+        for issue in result.errors
+        if issue.code == "CARDINALITY_VIOLATION"
+    ] == [
+        ("producer", "artifact", 0),
+    ]
 
 
 def _spec(text: str) -> CardinalitySpec:

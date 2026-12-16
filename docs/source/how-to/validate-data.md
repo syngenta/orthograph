@@ -73,17 +73,69 @@ else:
         print(issue.code, issue.message)
 ```
 
-Each `issue` carries a typed `code` (e.g. `MISSING_REQUIRED_PROPERTY`,
-`UNKNOWN_LABEL`) and a human-readable `message`. Iterate `.issues` to drive
+Each `issue` carries a `code` (e.g. `PROPERTY_VALIDATION_ERROR`,
+`UNKNOWN_NODE_LABEL`) and a human-readable `message`. Iterate `.issues` to drive
 structured error handling.
 
 ---
 
-## Validate relationships without nodes
+## UID identity and endpoint resolution
 
-Pass `relationships=None` (the default) to check nodes only, or supply just
-an empty `nodes=[]` list alongside relationships if your batch contains only
-edges.
+Declare `__uid_field__` when a node must be addressable. It must name an existing,
+non-nullable property: no implicit, synthetic or composite key is generated.
+Nodes without a UID declaration still receive ordinary property validation.
+
+In-memory identity is the raw **(label, exact runtime type, value)** tuple.
+The values `1`, `"1"`, `1.0` and `True` are four distinct UIDs. Different labels
+may reuse the same value. Property validation may accept a coercible value,
+but identity and endpoint references are never stringified or coerced. For model
+instances the runtime values in `model_dump()` determine identity.
+
+Relationship records retain `__source_uid__` and `__target_uid__`; there are no
+additional endpoint-label metadata fields. The declared relationship shapes and
+supplied nodes must identify exactly one endpoint pair. A uniquely resolvable
+reversed undirected record is supported; equivalent orientations of the same
+undirected pair count as one candidate. An overloaded label is never resolved
+by declaration order or relationship properties.
+
+| ERROR code | Meaning |
+| --- | --- |
+| `INVALID_UID` | Null, unhashable, missing or UID-field-invalid node value, or invalid reference; not indexed/resolved. |
+| `DUPLICATE_NODE_IDENTITY` | One diagnostic per repeated same-label, same-type, same-value identity, with zero-based input `positions`; all matching records are quarantined, including conflicting records. |
+| `AMBIGUOUS_REFERENCE` | More than one endpoint pair is possible, or a required identity is quarantined. |
+| `DANGLING_REFERENCE` | No supplied addressable node has the reference's exact type and value. |
+| `WRONG_ENDPOINT_TYPE` | The value exists, but not on labels compatible with any declared shape. |
+
+Quarantined nodes are excluded from cardinality checks. A node with a valid UID
+remains indexed when **unrelated** properties fail (including extra properties),
+while retaining `PROPERTY_VALIDATION_ERROR` / `EXTRA_PROPERTIES` diagnostics.
+Only property-valid, fully resolved relationships contribute degree. Counts are
+isolated by node identity and relationship shape, with incoming, outgoing and
+undirected counts kept separate. Conditional counts preserve the absolute
+source/target discriminator convention and check missing declared partitions at 0.
+
+### Compatibility
+
+Existing unique string UIDs and the record format remain supported. Batches that
+previously relied on string coercion, last-record-wins duplicate replacement,
+first-shape selection, or invalid/unresolved edges satisfying cardinality no
+longer validate that way. Correct the references or duplicate data instead of
+adding label metadata. These are in-memory validator semantics, not a change to
+database, NetworkX, Cypher or comparison identity semantics.
+
+## Node-only and relationship-only validation
+
+`validate_data(definition, nodes)` uses an empty relationship list: it **still**
+checks cardinality at zero degree, missing conditional partitions and required
+entity presence. For only node labels, properties and UID diagnostics, use
+`GraphValidator(definition).validate_nodes(nodes)`.
+
+Passing `nodes=[]` alongside edges to `validate_data` does not disable references:
+those edges are dangling and cannot satisfy cardinality. For relationship-only
+envelope/property checks use `GraphValidator(definition).validate_relationships(...)`.
+A bare overloaded relationship label without nodes yields `AMBIGUOUS_REFERENCE`.
+Relationship model instances contain no endpoint UIDs; use dicts for full graph
+validation (otherwise `MISSING_ENDPOINT` and `INVALID_UID` are reported).
 
 ---
 

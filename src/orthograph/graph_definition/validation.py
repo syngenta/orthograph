@@ -23,6 +23,7 @@ from orthograph.graph_definition.models import (
 
 _RelRecord = tuple[type[RelationshipModel], NodeIdentity, NodeIdentity, dict[str, Any]]
 _RawRelRecord = tuple[str, object, object, dict[str, Any]]
+_EndpointCandidate = tuple[type[RelationshipModel], NodeIdentity, NodeIdentity]
 
 _DegreeCounts = dict[tuple[NodeIdentity, str], int]
 
@@ -87,6 +88,99 @@ def _unpack_rel(
     src_uid = data.pop("__source_uid__", None)
     tgt_uid = data.pop("__target_uid__", None)
     return label, src_uid, tgt_uid, data
+
+
+def _endpoint_candidates(
+    shapes: list[type[RelationshipModel]],
+    src_uid: object,
+    tgt_uid: object,
+    identities: set[NodeIdentity],
+) -> tuple[set[_EndpointCandidate], tuple[set[str], set[str]]]:
+    """Find declared-shape endpoint pairs, including quarantined candidates.
+
+    Undirected candidates are normalised to the shape's absolute endpoint order;
+    equivalent orientations identify a single pair rather than ambiguity.
+    """
+    candidates: set[_EndpointCandidate] = set()
+    expected: tuple[set[str], set[str]] = (set(), set())
+    for shape in shapes:
+        orientations = [(shape.__source_label__, shape.__target_label__, False)]
+        if not shape.__directed__ and shape.__source_label__ != shape.__target_label__:
+            orientations.append((shape.__target_label__, shape.__source_label__, True))
+        for src_label, tgt_label, reverse in orientations:
+            expected[0].add(src_label)
+            expected[1].add(tgt_label)
+            source = extract_identity(src_label, src_uid)
+            target = extract_identity(tgt_label, tgt_uid)
+            if (
+                source is not None
+                and target is not None
+                and source in identities
+                and target in identities
+            ):
+                candidates.add(
+                    (shape, target, source) if reverse else (shape, source, target)
+                )
+    return candidates, expected
+
+
+def _unresolved_reference_issues(
+    label: str,
+    src_uid: object,
+    tgt_uid: object,
+    expected: tuple[set[str], set[str]],
+    identities: set[NodeIdentity],
+    quarantined: set[NodeIdentity],
+) -> list[ValidationIssue]:
+    """Diagnose dangling, quarantined and wrong-label references with no valid pair."""
+    issues: list[ValidationIssue] = []
+    entity_id = f"{label}:{src_uid}->{tgt_uid}"
+    for index, (uid, role) in enumerate(((src_uid, "source"), (tgt_uid, "target"))):
+        actual = {
+            identity[0]
+            for identity in identities
+            if type(uid) is identity[1] and uid == identity[2]
+        }
+        eligible = {
+            extract_identity(endpoint_label, uid) for endpoint_label in expected[index]
+        }
+        if eligible & quarantined:
+            code = "AMBIGUOUS_REFERENCE"
+        elif not actual:
+            code = "DANGLING_REFERENCE"
+        elif not actual & expected[index]:
+            code = "WRONG_ENDPOINT_TYPE"
+        else:
+            continue
+        issues.append(
+            ValidationIssue(
+                code=code,
+                severity=Severity.ERROR,
+                entity_type=EntityType.RELATIONSHIP,
+                entity_id=entity_id,
+                message=(
+                    f"{role.capitalize()} node {uid!r}: "
+                    f"{code.lower().replace('_', ' ')}"
+                ),
+                context={
+                    "uid": uid,
+                    "role": role,
+                    "actual": sorted(actual),
+                    "expected": sorted(expected[index]),
+                },
+            )
+        )
+    if not issues:
+        issues.append(
+            ValidationIssue(
+                code="WRONG_ENDPOINT_TYPE",
+                severity=Severity.ERROR,
+                entity_type=EntityType.RELATIONSHIP,
+                entity_id=entity_id,
+                message=f"Endpoints do not match any declared '{label}' shape",
+            )
+        )
+    return issues
 
 
 def _cardinality_violation_issue(
@@ -687,7 +781,9 @@ def _check_node_cardinality(
             constant_count=(undirected if is_undirected else outgoing).get(
                 (uid, rel_type.rel_key()), 0
             ),
-            observed_partitions=partitioned.get((uid, rel_type.rel_key(), "source"), {}),
+            observed_partitions=partitioned.get(
+                (uid, rel_type.rel_key(), "source"), {}
+            ),
             total=outgoing.get((uid, rel_type.rel_key()), 0),
         )
 
@@ -703,7 +799,9 @@ def _check_node_cardinality(
             rel_type.target_cardinality(),
             direction="incoming",
             constant_count=incoming.get((uid, rel_type.rel_key()), 0),
-            observed_partitions=partitioned.get((uid, rel_type.rel_key(), "target"), {}),
+            observed_partitions=partitioned.get(
+                (uid, rel_type.rel_key(), "target"), {}
+            ),
             total=incoming.get((uid, rel_type.rel_key()), 0),
         )
 
@@ -768,12 +866,18 @@ class GraphValidator:
         result, records = self._validate_and_collect_rels(relationships)
         for label, source, target, _ in records:
             if len(self.graph_definition.get_relationship_types_by_label(label)) > 1:
-                result.add(ValidationIssue(
-                    code="AMBIGUOUS_REFERENCE", severity=Severity.ERROR,
-                    entity_type=EntityType.RELATIONSHIP,
-                    entity_id=f"{label}:{source}->{target}",
-                    message=f"Nodes are required to resolve overloaded relationship '{label}'",
-                ))
+                result.add(
+                    ValidationIssue(
+                        code="AMBIGUOUS_REFERENCE",
+                        severity=Severity.ERROR,
+                        entity_type=EntityType.RELATIONSHIP,
+                        entity_id=f"{label}:{source}->{target}",
+                        message=(
+                            "Nodes are required to resolve overloaded "
+                            f"relationship '{label}'"
+                        ),
+                    )
+                )
         return result
 
     # --- Internal: node validation ---
@@ -835,11 +939,19 @@ class GraphValidator:
             if identity is None or uid_invalid:
                 result.add(
                     ValidationIssue(
-                        code="INVALID_UID", severity=Severity.ERROR,
-                        entity_type=EntityType.NODE, entity_id=entity_id,
-                        message=f"Node '{label}' has an invalid UID field '{uid_field}'",
-                        context={"label": label, "uid_field": uid_field,
-                                 "uid": props.get(uid_field), "position": i},
+                        code="INVALID_UID",
+                        severity=Severity.ERROR,
+                        entity_type=EntityType.NODE,
+                        entity_id=entity_id,
+                        message=(
+                            f"Node '{label}' has an invalid UID field '{uid_field}'"
+                        ),
+                        context={
+                            "label": label,
+                            "uid_field": uid_field,
+                            "uid": props.get(uid_field),
+                            "position": i,
+                        },
                     )
                 )
                 continue
@@ -927,12 +1039,16 @@ class GraphValidator:
             invalid = False
             for uid, role in ((src_uid, "source"), (tgt_uid, "target")):
                 if extract_identity("", uid) is None:
-                    result.add(ValidationIssue(
-                        code="INVALID_UID", severity=Severity.ERROR,
-                        entity_type=EntityType.RELATIONSHIP, entity_id=entity_id,
-                        message=f"Invalid {role} UID reference {uid!r}",
-                        context={"uid": uid, "role": role},
-                    ))
+                    result.add(
+                        ValidationIssue(
+                            code="INVALID_UID",
+                            severity=Severity.ERROR,
+                            entity_type=EntityType.RELATIONSHIP,
+                            entity_id=entity_id,
+                            message=f"Invalid {role} UID reference {uid!r}",
+                            context={"uid": uid, "role": role},
+                        )
+                    )
                     invalid = True
             if invalid:
                 continue
@@ -960,19 +1076,9 @@ class GraphValidator:
         for label, src_uid, tgt_uid, props in rel_records:
             shapes = self.graph_definition.get_relationship_types_by_label(label)
             entity_id = f"{label}:{src_uid}->{tgt_uid}"
-            candidates: set[tuple[type[RelationshipModel], NodeIdentity, NodeIdentity]] = set()
-            expected: tuple[set[str], set[str]] = (set(), set())
-            for shape in shapes:
-                orientations = [(shape.__source_label__, shape.__target_label__, False)]
-                if not shape.__directed__ and shape.__source_label__ != shape.__target_label__:
-                    orientations.append((shape.__target_label__, shape.__source_label__, True))
-                for src_label, tgt_label, reverse in orientations:
-                    expected[0].add(src_label)
-                    expected[1].add(tgt_label)
-                    source = extract_identity(src_label, src_uid)
-                    target = extract_identity(tgt_label, tgt_uid)
-                    if source is not None and target is not None and source in identities and target in identities:
-                        candidates.add((shape, target, source) if reverse else (shape, source, target))
+            candidates, expected = _endpoint_candidates(
+                shapes, src_uid, tgt_uid, identities
+            )
             if len(candidates) == 1:
                 shape, source, target = next(iter(candidates))
                 if source not in quarantined and target not in quarantined:
@@ -982,39 +1088,29 @@ class GraphValidator:
                         resolved.append((shape, source, target, props))
                     continue
             if candidates:
-                result.add(ValidationIssue(
-                    code="AMBIGUOUS_REFERENCE", severity=Severity.ERROR,
-                    entity_type=EntityType.RELATIONSHIP, entity_id=entity_id,
-                    message=f"Relationship '{label}' has ambiguous endpoint identities",
-                    context={"source_uid": src_uid, "target_uid": tgt_uid,
-                             "shapes": sorted({shape.rel_key() for shape, _, _ in candidates})},
-                ))
+                result.add(
+                    ValidationIssue(
+                        code="AMBIGUOUS_REFERENCE",
+                        severity=Severity.ERROR,
+                        entity_type=EntityType.RELATIONSHIP,
+                        entity_id=entity_id,
+                        message=(
+                            f"Relationship '{label}' has ambiguous endpoint identities"
+                        ),
+                        context={
+                            "source_uid": src_uid,
+                            "target_uid": tgt_uid,
+                            "shapes": sorted(
+                                {shape.rel_key() for shape, _, _ in candidates}
+                            ),
+                        },
+                    )
+                )
                 continue
-            for index, (uid, role) in enumerate(((src_uid, "source"), (tgt_uid, "target"))):
-                actual = {identity[0] for identity in identities
-                          if type(uid) is identity[1] and uid == identity[2]}
-                eligible = {extract_identity(endpoint_label, uid) for endpoint_label in expected[index]}
-                if eligible & quarantined:
-                    code = "AMBIGUOUS_REFERENCE"
-                elif not actual:
-                    code = "DANGLING_REFERENCE"
-                elif not actual & expected[index]:
-                    code = "WRONG_ENDPOINT_TYPE"
-                else:
-                    continue
-                result.add(ValidationIssue(
-                    code=code, severity=Severity.ERROR,
-                    entity_type=EntityType.RELATIONSHIP, entity_id=entity_id,
-                    message=f"{role.capitalize()} node {uid!r}: {code.lower().replace('_', ' ')}",
-                    context={"uid": uid, "role": role, "actual": sorted(actual),
-                             "expected": sorted(expected[index])},
-                ))
-            if not any(issue.entity_id == entity_id for issue in result.issues):
-                result.add(ValidationIssue(
-                    code="WRONG_ENDPOINT_TYPE", severity=Severity.ERROR,
-                    entity_type=EntityType.RELATIONSHIP, entity_id=entity_id,
-                    message=f"Endpoints do not match any declared '{label}' shape",
-                ))
+            for issue in _unresolved_reference_issues(
+                label, src_uid, tgt_uid, expected, identities, quarantined
+            ):
+                result.add(issue)
         return result, resolved
 
     # --- Internal: cardinality checks ---

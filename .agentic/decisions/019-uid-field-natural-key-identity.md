@@ -130,6 +130,39 @@ data-loss bug into a loud, actionable error.
 
 ---
 
+### Decision 4 — In-memory label-scoped raw UID identity (#37)
+
+`GraphValidator` and public `validate_data` use the reusable vendor-free identity
+extraction in `graph_definition/identity.py`. Identity is exactly
+`(node_label, type(raw_uid), raw_uid)`; `1`, `"1"`, `1.0` and `True` are distinct.
+Neither node identity nor endpoint references are stringified or coerced.
+Declared UID-field validation still applies; null, unhashable, missing and
+UID-field-invalid values produce ERROR `INVALID_UID` and are not indexed.
+Unrelated property failures do not hide a valid UID.
+
+Repeated same-label identities produce one deterministic ERROR
+`DUPLICATE_NODE_IDENTITY` with every zero-based input position. All matching
+records, including conflicting records, are quarantined and excluded from
+cardinality. References requiring a quarantined identity produce ERROR
+`AMBIGUOUS_REFERENCE`, never a last-record-wins match.
+
+Relationship records keep `__source_uid__` / `__target_uid__` without new label
+metadata. Declared shapes plus supplied nodes must determine exactly one endpoint
+pair; no first-shape or property-based selection is allowed. Reversed undirected
+shapes are supported when unique; equivalent orientations of one pair are not
+ambiguity. Unresolved records retain explicit `DANGLING_REFERENCE`,
+`WRONG_ENDPOINT_TYPE` or `AMBIGUOUS_REFERENCE` errors. Only property-valid,
+fully resolved edges contribute degree, keyed by scoped identity and relationship
+shape with incoming/outgoing/undirected counts isolated.
+
+**Compatibility audit:** unique string-UID records are unchanged; consumers
+relying on coercion, duplicate overwrite, first-match shape selection or invalid
+edges satisfying bounds must correct their input. This decision is limited to
+in-memory validation: database/NetworkX adapters, Cypher and comparison semantics
+are not altered. UID declarations remain optional except where existing natural-key
+requirements apply; no synthetic/composite keys or broader model validation
+redesign is introduced. ADR-032 absolute partitions and zero-degree checks remain.
+
 ## Consequences
 
 ### Positive

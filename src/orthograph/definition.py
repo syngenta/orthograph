@@ -200,6 +200,19 @@ def validate_data(
     contract. Check ``.is_valid`` or iterate ``.issues`` on the returned
     :class:`~orthograph.diagnostics.result.ValidationResult`.
 
+    UIDs are label-scoped raw ``(label, type(value), value)`` identities:
+    ``1``, ``"1"``, ``1.0`` and ``True`` are distinct. References are never
+    coerced. Duplicate identities are diagnosed once with input positions and
+    all their records are quarantined; invalid UIDs are not indexed. A valid UID
+    remains addressable when unrelated node properties fail validation.
+
+    Relationship dicts keep ``__source_uid__`` / ``__target_uid__``. Declared
+    shapes and supplied nodes must determine exactly one endpoint pair (including
+    reversed undirected records); no first-match selection or label metadata is
+    added. Only property-valid, fully resolved edges count toward cardinality.
+    Omitting relationships still checks zero degrees and missing partitions;
+    it does not disable cardinality validation.
+
     Examples
     --------
     Define a two-node, one-relationship graph and validate a matching record set:
