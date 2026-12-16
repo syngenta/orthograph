@@ -67,6 +67,55 @@ from orthograph.graph_profile.models import (
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("required", [True, False])
+@pytest.mark.parametrize("nullable", [True, False])
+@pytest.mark.parametrize("entity_type", [EntityType.NODE, EntityType.RELATIONSHIP])
+@pytest.mark.parametrize(
+    ("rule", "observation", "code", "severity"),
+    [
+        (MissingPropertyRule(), None, "MISSING_PROPERTY", Severity.ERROR),
+        (
+            PropertyIncompleteRule(),
+            PropertyProfile(name="value", present_count=1, total_count=2),
+            "PROPERTY_INCOMPLETE",
+            Severity.WARNING,
+        ),
+        (
+            PropertyConstraintPresenceRule(),
+            PropertyProfile(
+                name="value", present_count=1, total_count=1, constraint_required=False
+            ),
+            "PROPERTY_UNCONSTRAINED",
+            Severity.WARNING,
+        ),
+    ],
+)
+def test_stored_property_rules_depend_on_nullability_only(
+    required: bool,
+    nullable: bool,
+    entity_type: EntityType,
+    rule: Rule,
+    observation: PropertyProfile | None,
+    code: str,
+    severity: Severity,
+) -> None:
+    """Stored presence rules ignore input defaults and retain codes and severities."""
+    context = _ctx(
+        address="Item.value",
+        left=TypeInfo(
+            annotation=str | None if nullable else str,
+            python_type=str,
+            is_required=required,
+            is_nullable=nullable,
+        ),
+        right=observation,
+        extra={"label": "Item", "prop_name": "value", "entity_type": entity_type},
+    )
+    assert [(issue.code, issue.severity) for issue in rule(context)] == (
+        [] if nullable else [(code, severity)]
+    )
+
+
 class _ANode(NodeModel):
     __label__ = "A"
     name: str

@@ -109,10 +109,10 @@ def _rel_operand_kind(left: object, right: object) -> RelKind | None:
 def _resolved_definition_types(
     left: TypeInfo, right: TypeInfo
 ) -> tuple[object, object] | None:
-    """Return (left_desc, right_desc) if the Python types differ, else None."""
-    if left.python_type is right.python_type:
+    """Compare declared annotations and nullability, ignoring input defaults."""
+    if left.annotation == right.annotation and left.is_nullable == right.is_nullable:
         return None
-    return left.python_type, right.python_type
+    return left.annotation, right.annotation
 
 
 def _resolved_profile_types(
@@ -549,7 +549,7 @@ class PropertyTypeChangedRule:
 
     Handles two operand shapes:
 
-    - ``TypeInfo`` (definition ↔ definition): compare ``python_type`` directly.
+    - ``TypeInfo`` (definition ↔ definition): compare annotations and nullability.
     - ``PropertyProfile`` (profile ↔ profile): map ``observed_types`` through
       ``db_type_to_python`` and compare the resulting *sets* of Python types.
 
