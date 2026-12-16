@@ -118,6 +118,59 @@ def test_cardinality_exact_triple_population(
     assert stats is not None and stats.model_dump() == pytest.approx(expected.model_dump())
 
 
+def test_zero_degree_preserves_relationship_measurements() -> None:
+    """Adding zero-degree sources never dilutes edge counts or property statistics."""
+    graph = _zero_degree_graph()
+    graph.add_node("city", __label__="City")
+    graph.add_edge("op2", "city", __label__="HAS_OUTPUT", weight=99)
+    relationship = inspect_networkx(graph, value_counts_top_n=10).rel_type_profiles[
+        "Operation:HAS_OUTPUT:Sample"
+    ]
+    weight = relationship.property_profiles["weight"]
+    assert (
+        relationship.count,
+        weight.present_count,
+        weight.total_count,
+        weight.observed_type_counts,
+        weight.value_distribution,
+    ) == (
+        1,
+        1,
+        1,
+        {"int": 1},
+        BoundedDistribution(count=1, histogram={"7": 1}),
+    )
+
+
+@pytest.mark.parametrize("source_cardinality", ["0..*", "1..*"])
+@pytest.mark.parametrize("include_nodes", [False, True])
+def test_absent_shapes_remain_observed_only(
+    source_cardinality: str, include_nodes: bool
+) -> None:
+    """Absent declared shapes create neither synthetic profiles nor distributions."""
+    graph = _zero_degree_graph() if include_nodes else _make_graph()
+    graph.remove_edges_from(list(graph.edges(keys=True)))
+    profile = inspect_networkx(
+        graph, graph_definition=_operation_sample_model(source_cardinality)
+    )
+    assert profile.rel_type_profiles == {}
+
+
+@pytest.mark.parametrize("source_cardinality", ["0..*", "1..*"])
+def test_absent_optional_shape_comparison_policy(source_cardinality: str) -> None:
+    """Absent optional shapes still report missing type, not cardinality findings."""
+    graph = _zero_degree_graph()
+    graph.remove_edges_from(list(graph.edges(keys=True)))
+    result = profile_to_definition(
+        inspect_networkx(graph), _operation_sample_model(source_cardinality)
+    )
+    assert [
+        (issue.code, issue.entity_id)
+        for issue in result.issues
+        if issue.code == "MISSING_REL_TYPE" or issue.code.startswith("CARDINALITY_")
+    ] == [("MISSING_REL_TYPE", "Operation:HAS_OUTPUT:Sample")]
+
+
 def _by_key(
     rows: list[PartitionedCardinalityRow] | None,
 ) -> dict[str, BoundedDistribution]:
