@@ -180,6 +180,17 @@ def test_reversed_undirected_shape_resolves_uniquely() -> None:
     assert result.is_valid, result.issues
 
 
+def test_undirected_equal_uids_resolve_one_label_scoped_pair() -> None:
+    """Equivalent orientations of an undirected pair are not two candidates."""
+    result = GraphValidator(identity_definition(
+        shapes=(("Source", "Target", False),), source_cardinality="1..1",
+    )).validate(
+        [{"__label__": label, "uid": "same", "kind": label} for label in ("Source", "Target")],
+        [{"__label__": "LINK", "__source_uid__": "same", "__target_uid__": "same"}],
+    )
+    assert result.is_valid, result.issues
+
+
 # --- Validate nodes tests ---
 
 

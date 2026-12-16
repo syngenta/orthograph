@@ -21,12 +21,9 @@ from orthograph.graph_definition.models import (
 )
 
 
-# Type alias for the (label, src_uid, tgt_uid, props) tuple used internally
 _RelRecord = tuple[type[RelationshipModel], NodeIdentity, NodeIdentity, dict[str, Any]]
 _RawRelRecord = tuple[str, object, object, dict[str, Any]]
 
-# Maps (uid, rel_label) → degree count.  Key: the counted node's uid paired with
-# the relationship label it participates in (e.g. ("n1", "KNOWS") → 3).
 _DegreeCounts = dict[tuple[NodeIdentity, str], int]
 
 # Sorted (key, value) pairs selected from one endpoint's properties.
@@ -39,15 +36,12 @@ _EndpointProps = tuple[tuple[str, object], ...]
 # docstring, the one place the convention is stated).
 _Partition = tuple[_EndpointProps, _EndpointProps]
 
-# Maps (uid, rel_label) → {partition → count}.  Key: the counted node's uid
-# paired with the relationship label; value: per-partition degree counts.
-# Populated only for sides whose cardinality is ConditionalCardinality.
 _PartitionCounts = dict[tuple[NodeIdentity, str, str], dict[_Partition, int]]
 
 
 @dataclass(frozen=True)
 class _IndexedNode:
-    """A validated node's identity and properties, indexed by uid.
+    """An addressable node's raw UID and properties, indexed by scoped identity.
 
     Internal currency for referential-integrity and conditional-cardinality
     checks; never crosses the public API boundary.
@@ -61,21 +55,6 @@ class _IndexedNode:
 # ---------------------------------------------------------------------------
 # Input unpacking helpers
 # ---------------------------------------------------------------------------
-
-
-def _rel_type_by_label(
-    graph_definition: GraphDefinition, label: str
-) -> type[RelationshipModel] | None:
-    """Resolve a relationship type from a bare label seen on a data record.
-
-    Runtime relationship records carry only the bare ``__label__`` (endpoints are
-    not yet threaded through this validator).  Identity is
-    the ``(source, label, target)`` triple, so a label may map to more
-    than one declared shape; this returns the first declared shape with the
-    label, preserving the single-shape behaviour every current caller relies on.
-    """
-    shapes = graph_definition.get_relationship_types_by_label(label)
-    return shapes[0] if shapes else None
 
 
 def _unpack_node(
@@ -108,82 +87,6 @@ def _unpack_rel(
     src_uid = data.pop("__source_uid__", None)
     tgt_uid = data.pop("__target_uid__", None)
     return label, src_uid, tgt_uid, data
-
-
-def _check_endpoint_types(
-    label: str,
-    src_uid: str,
-    tgt_uid: str,
-    src_actual: str,
-    tgt_actual: str,
-    rel_type: type[RelationshipModel],
-) -> list[ValidationIssue]:
-    """Return endpoint-type issues for a single relationship instance.
-
-    Called only when both source and target nodes are present in the node index.
-    Returns an empty list when endpoints are valid.
-    """
-    expected_src = rel_type.__source_label__
-    expected_tgt = rel_type.__target_label__
-
-    forward_ok = src_actual == expected_src and tgt_actual == expected_tgt
-    reverse_ok = (
-        not rel_type.__directed__
-        and src_actual == expected_tgt
-        and tgt_actual == expected_src
-    )
-    if forward_ok or reverse_ok:
-        return []
-
-    entity_id = f"{label}:{src_uid}->{tgt_uid}"
-
-    if not rel_type.__directed__:
-        valid_types = sorted({expected_src, expected_tgt})
-        return [
-            ValidationIssue(
-                code="WRONG_ENDPOINT_TYPE",
-                severity=Severity.ERROR,
-                entity_type=EntityType.RELATIONSHIP,
-                entity_id=entity_id,
-                message=(
-                    f"Undirected relationship '{label}' "
-                    f"endpoints ({src_actual}, {tgt_actual}) "
-                    f"do not match expected types ({', '.join(valid_types)})"
-                ),
-                context={
-                    "actual_source": src_actual,
-                    "actual_target": tgt_actual,
-                    "expected_types": valid_types,
-                },
-            )
-        ]
-
-    # Directed: report each mismatched endpoint individually
-    issues: list[ValidationIssue] = []
-    for uid, actual, expected, role in (
-        (src_uid, src_actual, expected_src, "source"),
-        (tgt_uid, tgt_actual, expected_tgt, "target"),
-    ):
-        if actual != expected:
-            issues.append(
-                ValidationIssue(
-                    code="WRONG_ENDPOINT_TYPE",
-                    severity=Severity.ERROR,
-                    entity_type=EntityType.RELATIONSHIP,
-                    entity_id=entity_id,
-                    message=(
-                        f"{role.capitalize()} node '{uid}' has label '{actual}', "
-                        f"expected '{expected}'"
-                    ),
-                    context={
-                        "uid": uid,
-                        "role": role,
-                        "actual": actual,
-                        "expected": expected,
-                    },
-                )
-            )
-    return issues
 
 
 def _cardinality_violation_issue(
@@ -577,12 +480,10 @@ def _validate_props(
     props: dict[str, Any],
     result: "ValidationResult",
 ) -> bool:
-    """Run the extra-props → pydantic guard ladder for one entity.
+    """Diagnose extra and invalid properties; return whether all properties pass.
 
-    Adds any issues to *result*. Returns ``False`` when extra properties are
-    found (caller should ``continue`` — the entity is unindexable). Returns
-    ``True`` when props are within the declared set (pydantic errors are added
-    but do not skip indexing/collecting).
+    Nodes retain valid UID identities independently of unrelated property errors.
+    Relationships with any property error never contribute to cardinality.
     """
     extra = set(props.keys()) - model_type.get_all_property_names()
     valid = not extra
@@ -634,7 +535,7 @@ def _accumulate_partition(
     """Increment the partition count for one edge of a conditional side.
 
     The partition is the absolute (source-label, target-label) discriminator key
-    The count is keyed by *uid* (the counted node for this side).
+    Counts are keyed by scoped identity, relationship shape and cardinality side.
     """
     partition = _absolute_partition(card, src_node, tgt_node)
     partitioned[(uid, rel_label, side)][partition] += 1
@@ -644,12 +545,10 @@ def _partition_counts(
     rel_records: list[_RelRecord],
     node_index: dict[NodeIdentity, _IndexedNode],
 ) -> _PartitionCounts:
-    """Count directed-edge degrees partitioned by the opposite endpoint's kind.
+    """Partition fully resolved directed edges by both absolute endpoints.
 
-    Only conditional sides are partitioned; constant sides keep the unpartitioned
-    total-count path. The source side keys on the source uid (partitioned by the
-    target's properties) and the target side keys on the target uid (partitioned
-    by the source's properties).
+    Scoped node identity, relationship shape and side isolate each count.
+    Constant cardinality sides keep the unpartitioned total-count path.
     """
     partitioned: _PartitionCounts = defaultdict(lambda: defaultdict(int))
 
@@ -691,7 +590,7 @@ def _count_rel_degrees(
     """Accumulate outgoing, incoming, and undirected degree counts.
 
     Returns ``(outgoing_counts, incoming_counts, undirected_counts)`` where
-    each maps ``(uid, rel_label)`` to the number of occurrences.
+    each maps ``(node_identity, relationship_shape)`` to the number of occurrences.
     Undirected counts include both endpoints for each undirected relationship.
     """
     outgoing: _DegreeCounts = defaultdict(int)
@@ -874,10 +773,9 @@ class GraphValidator:
     def _validate_and_index_nodes(
         self, nodes: Sequence[dict[str, Any] | NodeModel]
     ) -> tuple[ValidationResult, dict[NodeIdentity, _IndexedNode], set[NodeIdentity]]:
-        """Validate nodes and build a uid -> _IndexedNode index.
+        """Index raw label/type/value identities, quarantining every duplicate.
 
-        Returns (result, {uid: _IndexedNode}) for referential and
-        conditional-cardinality checks (the latter needs endpoint properties).
+        Returns diagnostics, addressable nodes, and quarantined identities.
         """
         result = ValidationResult()
         node_index: dict[NodeIdentity, _IndexedNode] = {}
@@ -969,9 +867,10 @@ class GraphValidator:
         self,
         relationships: Sequence[dict[str, Any] | RelationshipModel],
     ) -> tuple[ValidationResult, list[_RawRelRecord]]:
-        """Validate relationships and collect (label, src_uid, tgt_uid, props).
+        """Validate relationship envelopes and collect raw endpoint references.
 
-        Returns (result, records) for referential/cardinality checks.
+        Single-shape properties are checked here; overloaded shapes are checked
+        only after unambiguous endpoint resolution, never to choose a shape.
         """
         result = ValidationResult()
         records: list[_RawRelRecord] = []
@@ -1053,7 +952,7 @@ class GraphValidator:
         for label, src_uid, tgt_uid, props in rel_records:
             shapes = self.graph_definition.get_relationship_types_by_label(label)
             entity_id = f"{label}:{src_uid}->{tgt_uid}"
-            candidates: list[tuple[type[RelationshipModel], NodeIdentity, NodeIdentity]] = []
+            candidates: set[tuple[type[RelationshipModel], NodeIdentity, NodeIdentity]] = set()
             expected: tuple[set[str], set[str]] = (set(), set())
             for shape in shapes:
                 orientations = [(shape.__source_label__, shape.__target_label__, False)]
@@ -1065,9 +964,9 @@ class GraphValidator:
                     source = extract_identity(src_label, src_uid)
                     target = extract_identity(tgt_label, tgt_uid)
                     if source is not None and target is not None and source in identities and target in identities:
-                        candidates.append((shape, target, source) if reverse else (shape, source, target))
+                        candidates.add((shape, target, source) if reverse else (shape, source, target))
             if len(candidates) == 1:
-                shape, source, target = candidates[0]
+                shape, source, target = next(iter(candidates))
                 if source not in quarantined and target not in quarantined:
                     if len(shapes) == 1 or _validate_props(
                         EntityType.RELATIONSHIP, entity_id, shape, props, result
