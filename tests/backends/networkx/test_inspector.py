@@ -1,7 +1,5 @@
 """Tests for NetworkxInspector."""
 
-from __future__ import annotations
-
 import networkx as nx
 import pytest
 
@@ -17,15 +15,37 @@ from orthograph.graph_definition.models import (
 )
 from orthograph.graph_profile.models import (
     BoundedDistribution,
+    CardinalityStats,
     PartitionedCardinalityRow,
     PartitionKey,
     RelTypeKey,
 )
+from orthograph.profile import inspect_networkx
 
 
 def _make_graph() -> nx.MultiDiGraph[str]:
     """Helper to create a fresh empty MultiDiGraph."""
     return nx.MultiDiGraph()
+
+
+def _zero_degree_graph() -> nx.MultiDiGraph[str]:
+    """Build two eligible sources with exact-shape degrees one and zero."""
+    graph = _make_graph()
+    graph.add_node("op1", __label__="Operation", uid="op1", kind="producer")
+    graph.add_node("op2", __label__="Operation", uid="op2", kind="producer")
+    graph.add_node("s1", __label__="Sample", uid="s1", kind="output")
+    graph.add_edge("op1", "s1", __label__="HAS_OUTPUT", weight=7)
+    return graph
+
+
+def test_cardinality_includes_zero_degree_sources() -> None:
+    """Every source-label node contributes to the observed shape's population."""
+    profile = inspect_networkx(_zero_degree_graph())
+    assert profile.rel_type_profiles[
+        "Operation:HAS_OUTPUT:Sample"
+    ].cardinality_stats == CardinalityStats(
+        count=2, min=0, max=1, mean=0.5, variance=0.25
+    )
 
 
 def _by_key(

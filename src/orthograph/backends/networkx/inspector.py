@@ -1,7 +1,5 @@
 """NetworkX graph inspector producing a GraphProfile (stateless)."""
 
-from __future__ import annotations
-
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime
@@ -117,6 +115,10 @@ class NetworkxInspector(GraphInspector):
         whose source or target node carries no ``__label__`` cannot form a valid
         identity triple and is skipped with a warning (mirroring the
         missing-edge-label skip).
+
+        Each observed triple measures outgoing degree over every node carrying
+        its source label, including nodes with no matching edges. Instance and
+        property counts still describe only the edges in that exact triple.
         """
         groups: dict[RelTypeKey, list[dict[str, Any]]] = defaultdict(list)
         # Track outgoing degree per (triple, source_node)
@@ -127,6 +129,11 @@ class NetworkxInspector(GraphInspector):
         # (src_node, tgt_node, src_attrs, tgt_attrs).  Collected for every edge;
         # only consumed for relationship types with a conditional declared side.
         endpoints: dict[RelTypeKey, list[_EdgeEndpoints]] = defaultdict(list)
+        sources_by_label: dict[str, list[str]] = defaultdict(list)
+        for node, attrs in graph.nodes(data=True):
+            source_label = attrs.get("__label__")
+            if source_label in node_profiles:
+                sources_by_label[source_label].append(node)
 
         for src, tgt, attrs in graph.edges(data=True):
             label = attrs.get("__label__")
@@ -163,7 +170,12 @@ class NetworkxInspector(GraphInspector):
         profiles: dict[str, RelationshipTypeProfile] = {}
         for key, edges in sorted(groups.items(), key=lambda kv: str(kv[0])):
             prop_profiles = _compute_property_profiles(edges, self._value_counts_top_n)
-            cardinality = _compute_cardinality(outgoing.get(key, {}))
+            cardinality = _compute_cardinality(
+                {
+                    source: outgoing[key].get(source, 0)
+                    for source in sources_by_label[key.source_label]
+                }
+            )
             source_partitioned, target_partitioned = _compute_partitioned_cardinality(
                 key, endpoints.get(key, []), graph_definition
             )
@@ -270,7 +282,7 @@ def _compute_cardinality(degree_map: dict[str, int]) -> CardinalityStats | None:
     degrees = list(degree_map.values())
     mean = sum(degrees) / len(degrees)
     # Population variance (divide by N, not N-1): the degrees ARE the full
-    # population for this (source-label, rel-type) pair, not a sample of it.
+    # population for this exact endpoint triple, not a sample of it.
     # This is the reference estimator -- Neo4j/Memgraph must match it or
     # cross-backend variance comparisons will drift.
     variance = sum((d - mean) ** 2 for d in degrees) / len(degrees)
