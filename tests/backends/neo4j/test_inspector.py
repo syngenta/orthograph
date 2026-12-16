@@ -21,6 +21,7 @@ from orthograph.graph_definition.models import (
 )
 from orthograph.graph_profile.models import (
     BoundedDistribution,
+    CardinalityStats,
     PartitionedCardinalityRow,
     PartitionKey,
 )
@@ -503,6 +504,35 @@ def _apoc_count_correction_driver(
 
     driver.execute_query.side_effect = side_effect
     return driver
+
+
+def test_neo4j_zero_degree_cardinality_fixture_assembly() -> None:
+    """Neo4j preserves the shared zero-degree summary without inventing variance."""
+    driver = _apoc_count_correction_driver(
+        node_props=[],
+        rel_props=[],
+        node_total=2,
+        rel_total=1,
+        node_present={},
+        rel_present={},
+    )
+    original = driver.execute_query.side_effect
+
+    def side_effect(query: str, **kwargs: Any) -> Any:
+        """Supply the matched [1, 0] fixture row only to the exact-shape query."""
+        if "AS sample_size" in query:
+            if "MATCH (n:`Person`) OPTIONAL MATCH (n)-[r:`ACTED_IN`]->(m:`Movie`)" not in query:
+                raise AssertionError(f"Unexpected cardinality query: {query}")
+            return mock_execute_query(
+                [{"sample_size": 2, "min_degree": 0, "max_degree": 1, "avg_degree": 0.5}]
+            )
+        return original(query, **kwargs)
+
+    driver.execute_query.side_effect = side_effect
+    relationship = Neo4jInspector().inspect(driver).rel_type_profiles["Person:ACTED_IN:Movie"]
+    assert (relationship.count, relationship.cardinality_stats) == (
+        1, CardinalityStats(count=2, min=0, max=1, mean=0.5, variance=None)
+    )
 
 
 def test_apoc_no_scan_corrects_rel_present_count_undercount() -> None:
