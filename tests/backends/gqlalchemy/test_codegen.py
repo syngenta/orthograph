@@ -1,8 +1,6 @@
 """Tests for gqlalchemy extension codegen module."""
 
-from __future__ import annotations
-
-from typing import Optional
+from typing import Any, Optional
 
 import pydantic
 import pytest
@@ -19,9 +17,143 @@ from orthograph.graph_definition.models import (
 )
 
 
+@pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+def test_generated_models_preserve_completed_fields(
+    base: type[NodeModel] | type[RelationshipModel],
+) -> None:
+    """Generated node and relationship fields keep unevaluated Pydantic defaults."""
+    calls: list[str] = []
+
+    def make_value() -> str:
+        """Record actual instance defaulting only."""
+        calls.append("factory")
+        return "generated"
+
+    model: Any = type(
+        "Item",
+        (base,),
+        {
+            "__label__": "Item",
+            "__source_label__": "Endpoint",
+            "__target_label__": "Endpoint",
+            "__annotations__": {
+                "nullable_required": str | None,
+                "nullable_default": str | None,
+                "defaulted": int,
+                "factory_value": str,
+                "generic": list[str],
+                "mixed": str | int,
+            },
+            "nullable_default": None,
+            "defaulted": 5,
+            "factory_value": pydantic.Field(default_factory=make_value),
+            "generic": pydantic.Field(default_factory=list),
+        },
+    )
+
+    class Endpoint(NodeModel):
+        __label__ = "Endpoint"
+
+    definition = GraphDefinition(
+        name="semantics",
+        node_types=[model] if base is NodeModel else [Endpoint],
+        relationship_types=[model] if base is RelationshipModel else [],
+    )
+    schema = generate_gqlalchemy_classes(definition)
+    generated = (
+        schema.get_node_class("Item")
+        if base is NodeModel
+        else schema.get_rel_class("Item")
+    )
+    assert (
+        {
+            name: (
+                field.annotation,
+                field.is_required(),
+                field.default_factory,
+                field.default,
+            )
+            for name, field in generated.model_fields.items()
+            if name in model.model_fields
+        },
+        calls,
+    ) == (
+        {
+            name: (
+                field.annotation,
+                field.is_required(),
+                field.default_factory,
+                field.default,
+            )
+            for name, field in model.model_fields.items()
+        },
+        [],
+    )
+
+
 # ---------------------------------------------------------------------------
 # Test model definitions (local to this test module)
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+@pytest.mark.parametrize(
+    ("data", "valid"),
+    [
+        ({}, False),
+        ({"nullable_required": None}, True),
+        ({"nullable_required": None, "defaulted": None}, False),
+        ({"nullable_required": None, "values": ["wrong"]}, False),
+    ],
+)
+def test_generated_models_validate_independent_semantics(
+    base: type[NodeModel] | type[RelationshipModel],
+    data: dict[str, object],
+    valid: bool,
+) -> None:
+    """Generated models require nullable inputs and validate non-nullable defaults."""
+    model: Any = type(
+        "Item",
+        (base,),
+        {
+            "__label__": "Item",
+            "__source_label__": "Endpoint",
+            "__target_label__": "Endpoint",
+            "__annotations__": {
+                "nullable_required": str | None,
+                "defaulted": int,
+                "values": list[int],
+            },
+            "defaulted": 5,
+            "values": pydantic.Field(default_factory=list),
+        },
+    )
+
+    class Endpoint(NodeModel):
+        __label__ = "Endpoint"
+
+    schema = generate_gqlalchemy_classes(
+        GraphDefinition(
+            name="semantics",
+            node_types=[model] if base is NodeModel else [Endpoint],
+            relationship_types=[model] if base is RelationshipModel else [],
+        )
+    )
+    generated = (
+        schema.get_node_class("Item")
+        if base is NodeModel
+        else schema.get_rel_class("Item")
+    )
+    if valid:
+        instance = generated.model_validate(data).model_dump()
+        assert {name: instance[name] for name in model.model_fields} == {
+            "nullable_required": None,
+            "defaulted": 5,
+            "values": [],
+        }
+    else:
+        with pytest.raises(pydantic.ValidationError):
+            generated.model_validate(data)
 
 
 class PersonNode(NodeModel):
