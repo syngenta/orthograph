@@ -22,11 +22,12 @@ from orthograph.graph_definition.models import (
 
 
 # Type alias for the (label, src_uid, tgt_uid, props) tuple used internally
-_RelRecord = tuple[str, str, str, dict[str, Any]]
+_RelRecord = tuple[type[RelationshipModel], NodeIdentity, NodeIdentity, dict[str, Any]]
+_RawRelRecord = tuple[str, object, object, dict[str, Any]]
 
 # Maps (uid, rel_label) → degree count.  Key: the counted node's uid paired with
 # the relationship label it participates in (e.g. ("n1", "KNOWS") → 3).
-_DegreeCounts = dict[tuple[str, str], int]
+_DegreeCounts = dict[tuple[NodeIdentity, str], int]
 
 # Sorted (key, value) pairs selected from one endpoint's properties.
 # Equal selections share one identity regardless of insertion order.
@@ -41,7 +42,7 @@ _Partition = tuple[_EndpointProps, _EndpointProps]
 # Maps (uid, rel_label) → {partition → count}.  Key: the counted node's uid
 # paired with the relationship label; value: per-partition degree counts.
 # Populated only for sides whose cardinality is ConditionalCardinality.
-_PartitionCounts = dict[tuple[str, str], dict[_Partition, int]]
+_PartitionCounts = dict[tuple[NodeIdentity, str], dict[_Partition, int]]
 
 
 @dataclass(frozen=True)
@@ -53,7 +54,7 @@ class _IndexedNode:
     """
 
     label: str
-    uid: str
+    uid: object
     props: Mapping[str, object] = field(default_factory=dict)
 
 
@@ -92,7 +93,7 @@ def _unpack_node(
 
 def _unpack_rel(
     rel: dict[str, Any] | RelationshipModel,
-) -> tuple[str | None, str | None, str | None, dict[str, Any]]:
+) -> tuple[str | None, object, object, dict[str, Any]]:
     """Return (label, src_uid, tgt_uid, props) from a relationship dict or instance.
 
     ``props`` contains only property fields — never any dunder meta keys.
@@ -186,7 +187,7 @@ def _check_endpoint_types(
 
 
 def _cardinality_violation_issue(
-    uid: str,
+    uid: object,
     node_label: str,
     rel_type: type[RelationshipModel],
     direction: str,
@@ -333,7 +334,7 @@ def _discriminator_value(
 
 
 def _conditional_violation_issue(
-    uid: str,
+    uid: object,
     node_label: str,
     rel_label: str,
     side: str,
@@ -380,7 +381,7 @@ def _counted_keys(card: ConditionalCardinality, side: str) -> frozenset[str]:
 
 
 def _unmatched_kind_issue(
-    uid: str,
+    uid: object,
     node_label: str,
     rel_label: str,
     side: str,
@@ -408,7 +409,7 @@ def _unmatched_kind_issue(
 
 
 def _default_floor_issue(
-    uid: str,
+    uid: object,
     node_label: str,
     rel_label: str,
     side: str,
@@ -455,7 +456,7 @@ def _default_floor_issue(
 
 
 def _check_conditional_side(
-    uid: str,
+    uid: object,
     node_label: str,
     counted_node_props: Mapping[str, object],
     rel_type: type[RelationshipModel],
@@ -584,16 +585,17 @@ def _validate_props(
     but do not skip indexing/collecting).
     """
     extra = set(props.keys()) - model_type.get_all_property_names()
+    valid = not extra
     if extra:
         result.add(_extra_properties_issue(entity_type, entity_id, extra))
-        return False
 
     try:
         model_type.model_validate(props)
     except PydanticValidationError as e:
+        valid = False
         for issue in _pydantic_issues(entity_type, entity_id, e):
             result.add(issue)
-    return True
+    return valid
 
 
 # ---------------------------------------------------------------------------
@@ -622,7 +624,7 @@ def _absolute_partition(
 
 def _accumulate_partition(
     partitioned: _PartitionCounts,
-    uid: str,
+    uid: NodeIdentity,
     rel_label: str,
     card: ConditionalCardinality,
     src_node: "_IndexedNode | None",
@@ -639,8 +641,7 @@ def _accumulate_partition(
 
 def _partition_counts(
     rel_records: list[_RelRecord],
-    graph_definition: GraphDefinition,
-    node_index: dict[str, _IndexedNode],
+    node_index: dict[NodeIdentity, _IndexedNode],
 ) -> _PartitionCounts:
     """Count directed-edge degrees partitioned by the opposite endpoint's kind.
 
@@ -651,10 +652,10 @@ def _partition_counts(
     """
     partitioned: _PartitionCounts = defaultdict(lambda: defaultdict(int))
 
-    for label, src_uid, tgt_uid, _ in rel_records:
-        rel_type = _rel_type_by_label(graph_definition, label)
-        if rel_type is None or not rel_type.__directed__:
+    for rel_type, src_uid, tgt_uid, _ in rel_records:
+        if not rel_type.__directed__:
             continue
+        label = rel_type.rel_key()
         src_node = node_index.get(src_uid)
         tgt_node = node_index.get(tgt_uid)
         src_card = rel_type.source_cardinality()
@@ -683,7 +684,6 @@ def _partition_counts(
 
 def _count_rel_degrees(
     rel_records: list[_RelRecord],
-    graph_definition: GraphDefinition,
 ) -> tuple[_DegreeCounts, _DegreeCounts, _DegreeCounts]:
     """Accumulate outgoing, incoming, and undirected degree counts.
 
@@ -695,11 +695,12 @@ def _count_rel_degrees(
     incoming: _DegreeCounts = defaultdict(int)
     undirected: _DegreeCounts = defaultdict(int)
 
-    for label, src_uid, tgt_uid, _ in rel_records:
-        outgoing[(src_uid, label)] += 1
-        incoming[(tgt_uid, label)] += 1
-        rel_type = _rel_type_by_label(graph_definition, label)
-        if rel_type and not rel_type.__directed__:
+    for rel_type, src_uid, tgt_uid, _ in rel_records:
+        label = rel_type.rel_key()
+        if rel_type.__directed__:
+            outgoing[(src_uid, label)] += 1
+            incoming[(tgt_uid, label)] += 1
+        else:
             undirected[(src_uid, label)] += 1
             undirected[(tgt_uid, label)] += 1
 
@@ -707,7 +708,7 @@ def _count_rel_degrees(
 
 
 def _check_one_side(
-    uid: str,
+    uid: object,
     node_label: str,
     counted_node_props: Mapping[str, object],
     rel_type: type[RelationshipModel],
@@ -744,7 +745,7 @@ def _check_one_side(
 
 
 def _check_node_cardinality(
-    uid: str,
+    uid: NodeIdentity,
     node_label: str,
     node_type: Any,
     counted_node_props: Mapping[str, object],
@@ -774,7 +775,7 @@ def _check_node_cardinality(
             else rel_type.source_cardinality()
         )
         issues += _check_one_side(
-            uid,
+            uid[2],
             node_label,
             counted_node_props,
             rel_type,
@@ -782,26 +783,26 @@ def _check_node_cardinality(
             card,
             direction="total" if is_undirected else "outgoing",
             constant_count=(undirected if is_undirected else outgoing).get(
-                (uid, rel_type.__label__), 0
+                (uid, rel_type.rel_key()), 0
             ),
-            observed_partitions=partitioned.get((uid, rel_type.__label__), {}),
-            total=outgoing.get((uid, rel_type.__label__), 0),
+            observed_partitions=partitioned.get((uid, rel_type.rel_key()), {}),
+            total=outgoing.get((uid, rel_type.rel_key()), 0),
         )
 
     for rel_type in graph_definition.get_incoming_relationship_types(node_type):
         if not rel_type.__directed__:
             continue
         issues += _check_one_side(
-            uid,
+            uid[2],
             node_label,
             counted_node_props,
             rel_type,
             "target",
             rel_type.target_cardinality(),
             direction="incoming",
-            constant_count=incoming.get((uid, rel_type.__label__), 0),
-            observed_partitions=partitioned.get((uid, rel_type.__label__), {}),
-            total=incoming.get((uid, rel_type.__label__), 0),
+            constant_count=incoming.get((uid, rel_type.rel_key()), 0),
+            observed_partitions=partitioned.get((uid, rel_type.rel_key()), {}),
+            total=incoming.get((uid, rel_type.rel_key()), 0),
         )
 
     return issues
@@ -828,18 +829,20 @@ class GraphValidator:
         if relationships is None:
             relationships = []
 
-        node_result, node_index = self._validate_and_index_nodes(nodes)
+        node_result, node_index, quarantined = self._validate_and_index_nodes(nodes)
         result.merge(node_result)
 
         rel_result, rel_records = self._validate_and_collect_rels(relationships)
         result.merge(rel_result)
 
         # Referential integrity + endpoint type checks
-        ref_result = self._check_referential_integrity(rel_records, node_index)
+        ref_result, resolved = self._check_referential_integrity(
+            rel_records, node_index, quarantined
+        )
         result.merge(ref_result)
 
         # Cardinality checks
-        card_result = self._check_cardinality(node_index, rel_records)
+        card_result = self._check_cardinality(node_index, resolved)
         result.merge(card_result)
 
         # Entity presence checks
@@ -852,7 +855,7 @@ class GraphValidator:
         self, nodes: Sequence[dict[str, Any] | NodeModel]
     ) -> ValidationResult:
         """Validate nodes only (no referential or cardinality checks)."""
-        result, _ = self._validate_and_index_nodes(nodes)
+        result, _, _ = self._validate_and_index_nodes(nodes)
         return result
 
     def validate_relationships(
@@ -867,14 +870,14 @@ class GraphValidator:
 
     def _validate_and_index_nodes(
         self, nodes: Sequence[dict[str, Any] | NodeModel]
-    ) -> tuple[ValidationResult, dict[str, _IndexedNode]]:
+    ) -> tuple[ValidationResult, dict[NodeIdentity, _IndexedNode], set[NodeIdentity]]:
         """Validate nodes and build a uid -> _IndexedNode index.
 
         Returns (result, {uid: _IndexedNode}) for referential and
         conditional-cardinality checks (the latter needs endpoint properties).
         """
         result = ValidationResult()
-        node_index: dict[str, _IndexedNode] = {}
+        node_index: dict[NodeIdentity, _IndexedNode] = {}
         positions: dict[NodeIdentity, list[int]] = defaultdict(list)
 
         for i, node in enumerate(nodes):
@@ -907,25 +910,41 @@ class GraphValidator:
                 continue
 
             entity_id = f"node[{i}]:{label}"
-            if not _validate_props(
-                EntityType.NODE, entity_id, node_type, props, result
-            ):
-                continue
+            node_result = ValidationResult()
+            _validate_props(EntityType.NODE, entity_id, node_type, props, node_result)
+            result.merge(node_result)
 
             uid_field = node_type.__uid_field__
-            if uid_field and uid_field in props:
-                identity = extract_identity(label, props[uid_field])
-                if identity is not None:
-                    positions[identity].append(i)
-                uid_val = str(props[uid_field])
-                node_index[uid_val] = _IndexedNode(
-                    label=label, uid=uid_val, props=dict(props)
+            if not uid_field:
+                continue
+            identity = extract_identity(label, props.get(uid_field))
+            uid_invalid = any(
+                issue.context.get("pydantic_error", {}).get("loc", ())[:1]
+                == (uid_field,)
+                for issue in node_result.issues
+            )
+            if identity is None or uid_invalid:
+                result.add(
+                    ValidationIssue(
+                        code="INVALID_UID", severity=Severity.ERROR,
+                        entity_type=EntityType.NODE, entity_id=entity_id,
+                        message=f"Node '{label}' has an invalid UID field '{uid_field}'",
+                        context={"label": label, "uid_field": uid_field,
+                                 "uid": props.get(uid_field), "position": i},
+                    )
                 )
+                continue
+            positions[identity].append(i)
+            node_index[identity] = _IndexedNode(
+                label=label, uid=identity[2], props=dict(props)
+            )
 
+        quarantined: set[NodeIdentity] = set()
         for identity, duplicates in positions.items():
             if len(duplicates) > 1:
                 label, _, uid = identity
-                node_index.pop(str(uid), None)
+                node_index.pop(identity, None)
+                quarantined.add(identity)
                 result.add(
                     ValidationIssue(
                         code="DUPLICATE_NODE_IDENTITY",
@@ -939,20 +958,20 @@ class GraphValidator:
                         context={"label": label, "uid": uid, "positions": duplicates},
                     )
                 )
-        return result, node_index
+        return result, node_index, quarantined
 
     # --- Internal: relationship validation ---
 
     def _validate_and_collect_rels(
         self,
         relationships: Sequence[dict[str, Any] | RelationshipModel],
-    ) -> tuple[ValidationResult, list[tuple[str, str, str, dict[str, Any]]]]:
+    ) -> tuple[ValidationResult, list[_RawRelRecord]]:
         """Validate relationships and collect (label, src_uid, tgt_uid, props).
 
         Returns (result, records) for referential/cardinality checks.
         """
         result = ValidationResult()
-        records: list[tuple[str, str, str, dict[str, Any]]] = []
+        records: list[_RawRelRecord] = []
 
         for i, rel in enumerate(relationships):
             label, src_uid, tgt_uid, props = _unpack_rel(rel)
@@ -969,8 +988,8 @@ class GraphValidator:
                 )
                 continue
 
-            rel_type = _rel_type_by_label(self.graph_definition, label)
-            if rel_type is None:
+            shapes = self.graph_definition.get_relationship_types_by_label(label)
+            if not shapes:
                 result.add(
                     ValidationIssue(
                         code="UNKNOWN_RELATIONSHIP_LABEL",
@@ -996,12 +1015,23 @@ class GraphValidator:
                 continue
 
             entity_id = f"rel[{i}]:{label}"
-            if not _validate_props(
-                EntityType.RELATIONSHIP, entity_id, rel_type, props, result
+            invalid = False
+            for uid, role in ((src_uid, "source"), (tgt_uid, "target")):
+                if extract_identity("", uid) is None:
+                    result.add(ValidationIssue(
+                        code="INVALID_UID", severity=Severity.ERROR,
+                        entity_type=EntityType.RELATIONSHIP, entity_id=entity_id,
+                        message=f"Invalid {role} UID reference {uid!r}",
+                        context={"uid": uid, "role": role},
+                    ))
+                    invalid = True
+            if invalid:
+                continue
+            if len(shapes) == 1 and not _validate_props(
+                EntityType.RELATIONSHIP, entity_id, shapes[0], props, result
             ):
                 continue
-
-            records.append((label, str(src_uid), str(tgt_uid), props))
+            records.append((label, src_uid, tgt_uid, props))
 
         return result, records
 
@@ -1009,54 +1039,85 @@ class GraphValidator:
 
     def _check_referential_integrity(
         self,
-        rel_records: list[tuple[str, str, str, dict[str, Any]]],
-        node_index: dict[str, _IndexedNode],
-    ) -> ValidationResult:
+        rel_records: list[_RawRelRecord],
+        node_index: dict[NodeIdentity, _IndexedNode],
+        quarantined: set[NodeIdentity],
+    ) -> tuple[ValidationResult, list[_RelRecord]]:
+        """Resolve exactly one declared shape and endpoint pair, never first-match."""
         result = ValidationResult()
+        resolved: list[_RelRecord] = []
+        identities = set(node_index) | quarantined
 
-        for label, src_uid, tgt_uid, _ in rel_records:
-            rel_type = _rel_type_by_label(self.graph_definition, label)
-            if rel_type is None:
-                continue
-
+        for label, src_uid, tgt_uid, props in rel_records:
+            shapes = self.graph_definition.get_relationship_types_by_label(label)
             entity_id = f"{label}:{src_uid}->{tgt_uid}"
-
-            for uid, role in ((src_uid, "source"), (tgt_uid, "target")):
-                if uid not in node_index:
-                    result.add(
-                        ValidationIssue(
-                            code="DANGLING_REFERENCE",
-                            severity=Severity.ERROR,
-                            entity_type=EntityType.RELATIONSHIP,
-                            entity_id=entity_id,
-                            message=f"{role.capitalize()} node "
-                            f"'{uid}' not found in provided nodes",
-                            context={"uid": uid, "role": role},
-                        )
-                    )
-
-            if src_uid in node_index and tgt_uid in node_index:
-                src_actual = node_index[src_uid].label
-                tgt_actual = node_index[tgt_uid].label
-                for issue in _check_endpoint_types(
-                    label, src_uid, tgt_uid, src_actual, tgt_actual, rel_type
-                ):
-                    result.add(issue)
-
-        return result
+            candidates: list[tuple[type[RelationshipModel], NodeIdentity, NodeIdentity]] = []
+            expected: tuple[set[str], set[str]] = (set(), set())
+            for shape in shapes:
+                orientations = [(shape.__source_label__, shape.__target_label__, False)]
+                if not shape.__directed__ and shape.__source_label__ != shape.__target_label__:
+                    orientations.append((shape.__target_label__, shape.__source_label__, True))
+                for src_label, tgt_label, reverse in orientations:
+                    expected[0].add(src_label)
+                    expected[1].add(tgt_label)
+                    source = extract_identity(src_label, src_uid)
+                    target = extract_identity(tgt_label, tgt_uid)
+                    if source is not None and target is not None and source in identities and target in identities:
+                        candidates.append((shape, target, source) if reverse else (shape, source, target))
+            if len(candidates) == 1:
+                shape, source, target = candidates[0]
+                if source not in quarantined and target not in quarantined:
+                    if len(shapes) == 1 or _validate_props(
+                        EntityType.RELATIONSHIP, entity_id, shape, props, result
+                    ):
+                        resolved.append((shape, source, target, props))
+                    continue
+            if candidates:
+                result.add(ValidationIssue(
+                    code="AMBIGUOUS_REFERENCE", severity=Severity.ERROR,
+                    entity_type=EntityType.RELATIONSHIP, entity_id=entity_id,
+                    message=f"Relationship '{label}' has ambiguous endpoint identities",
+                    context={"source_uid": src_uid, "target_uid": tgt_uid,
+                             "shapes": sorted({shape.rel_key() for shape, _, _ in candidates})},
+                ))
+                continue
+            for index, (uid, role) in enumerate(((src_uid, "source"), (tgt_uid, "target"))):
+                actual = {identity[0] for identity in identities
+                          if type(uid) is identity[1] and uid == identity[2]}
+                eligible = {extract_identity(endpoint_label, uid) for endpoint_label in expected[index]}
+                if eligible & quarantined:
+                    code = "AMBIGUOUS_REFERENCE"
+                elif not actual:
+                    code = "DANGLING_REFERENCE"
+                elif not actual & expected[index]:
+                    code = "WRONG_ENDPOINT_TYPE"
+                else:
+                    continue
+                result.add(ValidationIssue(
+                    code=code, severity=Severity.ERROR,
+                    entity_type=EntityType.RELATIONSHIP, entity_id=entity_id,
+                    message=f"{role.capitalize()} node {uid!r}: {code.lower().replace('_', ' ')}",
+                    context={"uid": uid, "role": role, "actual": sorted(actual),
+                             "expected": sorted(expected[index])},
+                ))
+            if not any(issue.entity_id == entity_id for issue in result.issues):
+                result.add(ValidationIssue(
+                    code="WRONG_ENDPOINT_TYPE", severity=Severity.ERROR,
+                    entity_type=EntityType.RELATIONSHIP, entity_id=entity_id,
+                    message=f"Endpoints do not match any declared '{label}' shape",
+                ))
+        return result, resolved
 
     # --- Internal: cardinality checks ---
 
     def _check_cardinality(
         self,
-        node_index: dict[str, _IndexedNode],
-        rel_records: list[tuple[str, str, str, dict[str, Any]]],
+        node_index: dict[NodeIdentity, _IndexedNode],
+        rel_records: list[_RelRecord],
     ) -> ValidationResult:
         result = ValidationResult()
-        outgoing, incoming, undirected = _count_rel_degrees(
-            rel_records, self.graph_definition
-        )
-        partitioned = _partition_counts(rel_records, self.graph_definition, node_index)
+        outgoing, incoming, undirected = _count_rel_degrees(rel_records)
+        partitioned = _partition_counts(rel_records, node_index)
 
         for uid, indexed in node_index.items():
             node_type = self.graph_definition.get_node_type(indexed.label)
