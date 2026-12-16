@@ -3,6 +3,8 @@
 import enum
 from typing import Any
 
+import pytest
+
 from orthograph.graph_definition.graph_definition import GraphDefinition
 from orthograph.graph_definition.models import (
     CardinalitySpec,
@@ -28,6 +30,19 @@ from tests.graph_definition.conftest import (  # noqa: F401 — re-exported for 
     Movie,
     Person,
 )
+
+
+@pytest.mark.parametrize("ages", [(30, 30, 30), (30, 40, 50)])
+def test_node_only_duplicate_identity_reports_all_positions_once(
+    filmography_model: GraphDefinition, ages: tuple[int, int, int]
+) -> None:
+    """Same-label duplicate UIDs report all input positions even for conflicting data."""
+    result = GraphValidator(filmography_model).validate_nodes(
+        [{"__label__": "Person", "name": "Alice", "age": age} for age in ages]
+    )
+    assert [(issue.code, issue.context["positions"]) for issue in result.errors] == [
+        ("DUPLICATE_NODE_IDENTITY", [0, 1, 2])
+    ]
 
 
 # --- Validate nodes tests ---

@@ -10,6 +10,7 @@ from pydantic import ValidationError as PydanticValidationError
 from orthograph.diagnostics.classification import EntityType, Severity
 from orthograph.diagnostics.result import ValidationIssue, ValidationResult
 from orthograph.graph_definition.graph_definition import GraphDefinition
+from orthograph.graph_definition.identity import NodeIdentity, extract_identity
 from orthograph.graph_definition.models import (
     CardinalitySpec,
     ConditionalCardinality,
@@ -874,6 +875,7 @@ class GraphValidator:
         """
         result = ValidationResult()
         node_index: dict[str, _IndexedNode] = {}
+        positions: dict[NodeIdentity, list[int]] = defaultdict(list)
 
         for i, node in enumerate(nodes):
             label, props = _unpack_node(node)
@@ -912,11 +914,31 @@ class GraphValidator:
 
             uid_field = node_type.__uid_field__
             if uid_field and uid_field in props:
+                identity = extract_identity(label, props[uid_field])
+                if identity is not None:
+                    positions[identity].append(i)
                 uid_val = str(props[uid_field])
                 node_index[uid_val] = _IndexedNode(
                     label=label, uid=uid_val, props=dict(props)
                 )
 
+        for identity, duplicates in positions.items():
+            if len(duplicates) > 1:
+                label, _, uid = identity
+                node_index.pop(str(uid), None)
+                result.add(
+                    ValidationIssue(
+                        code="DUPLICATE_NODE_IDENTITY",
+                        severity=Severity.ERROR,
+                        entity_type=EntityType.NODE,
+                        entity_id=f"{label}:{uid}",
+                        message=(
+                            f"Duplicate node identity for '{label}' UID {uid!r} "
+                            f"at input positions {duplicates}; all records quarantined"
+                        ),
+                        context={"label": label, "uid": uid, "positions": duplicates},
+                    )
+                )
         return result, node_index
 
     # --- Internal: relationship validation ---
