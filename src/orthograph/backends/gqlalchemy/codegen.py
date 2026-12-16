@@ -8,8 +8,8 @@ from copy import copy
 from dataclasses import dataclass, field
 from typing import Any
 
-from pydantic import ValidationError
-from pydantic_core import InitErrorDetails
+from pydantic import AliasChoices, AliasPath, ValidationError
+from pydantic_core import InitErrorDetails, PydanticUndefined
 
 from orthograph.dependencies import require
 from orthograph.graph_definition.graph_definition import GraphDefinition
@@ -132,12 +132,35 @@ def _build_rel_class(
     return cls
 
 
+def _has_field_input(
+    model_cls: type[GqaNode] | type[GqaRelationship], name: str, data: dict[str, Any]
+) -> bool:
+    """Check accepted names and alias paths before vendor default insertion."""
+    field_info = model_cls.model_fields[name]
+    alias = field_info.validation_alias
+    if alias is None:
+        alias = field_info.alias
+    if alias is None:
+        return name in data
+    config = model_cls.model_config
+    if config.get("validate_by_alias", True):
+        aliases = alias.choices if isinstance(alias, AliasChoices) else [alias]
+        for choice in aliases:
+            if isinstance(choice, AliasPath):
+                if choice.search_dict_for_path(data) is not PydanticUndefined:
+                    return True
+            elif choice in data:
+                return True
+    by_name = config.get("validate_by_name", config.get("populate_by_name", False))
+    return bool(by_name and name in data)
+
+
 def _init_generated(self: GqaNode | GqaRelationship, **data: Any) -> None:
     """Reject missing required inputs before GQLAlchemy inserts nullable defaults."""
     missing: list[InitErrorDetails] = [
         {"type": "missing", "loc": (name,), "input": data}
         for name, field_info in type(self).model_fields.items()
-        if field_info.is_required() and name not in data
+        if field_info.is_required() and not _has_field_input(type(self), name, data)
     ]
     if missing:
         raise ValidationError.from_exception_data(type(self).__name__, missing)
