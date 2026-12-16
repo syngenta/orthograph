@@ -129,18 +129,15 @@ def _unresolved_reference_issues(
     src_uid: object,
     tgt_uid: object,
     expected: tuple[set[str], set[str]],
-    identities: set[NodeIdentity],
+    labels_by_uid: dict[NodeIdentity, set[str]],
     quarantined: set[NodeIdentity],
 ) -> list[ValidationIssue]:
     """Diagnose dangling, quarantined and wrong-label references with no valid pair."""
     issues: list[ValidationIssue] = []
     entity_id = f"{label}:{src_uid}->{tgt_uid}"
     for index, (uid, role) in enumerate(((src_uid, "source"), (tgt_uid, "target"))):
-        actual = {
-            identity[0]
-            for identity in identities
-            if type(uid) is identity[1] and uid == identity[2]
-        }
+        uid_identity = extract_identity("", uid)
+        actual = labels_by_uid.get(uid_identity, set()) if uid_identity else set()
         eligible = {
             extract_identity(endpoint_label, uid) for endpoint_label in expected[index]
         }
@@ -1072,6 +1069,9 @@ class GraphValidator:
         result = ValidationResult()
         resolved: list[_RelRecord] = []
         identities = set(node_index) | quarantined
+        labels_by_uid: dict[NodeIdentity, set[str]] = defaultdict(set)
+        for node_label, uid_type, uid in identities:
+            labels_by_uid[("", uid_type, uid)].add(node_label)
 
         for label, src_uid, tgt_uid, props in rel_records:
             shapes = self.graph_definition.get_relationship_types_by_label(label)
@@ -1108,7 +1108,7 @@ class GraphValidator:
                 )
                 continue
             for issue in _unresolved_reference_issues(
-                label, src_uid, tgt_uid, expected, identities, quarantined
+                label, src_uid, tgt_uid, expected, labels_by_uid, quarantined
             ):
                 result.add(issue)
         return result, resolved

@@ -100,6 +100,38 @@ def test_references_are_never_coerced_to_node_uid(reference: object) -> None:
     assert [issue.code for issue in result.errors] == ["DANGLING_REFERENCE"]
 
 
+def test_unresolved_batch_does_not_compare_every_node_uid_per_reference() -> None:
+    """Missing references use indexed lookup, not node-by-relationship UID scans."""
+    comparisons = 0
+
+    class CountedUid(str):
+        """Hashable string UID measuring equality work without timing thresholds."""
+
+        __hash__ = str.__hash__
+
+        def __eq__(self, other: object) -> bool:
+            nonlocal comparisons
+            comparisons += 1
+            return str.__eq__(self, other)
+
+    GraphValidator(identity_definition()).validate(
+        [
+            {"__label__": "Source", "uid": CountedUid(f"s{i}"), "kind": "source"}
+            for i in range(100)
+        ]
+        + [{"__label__": "Target", "uid": "t", "kind": "target"}],
+        [
+            {
+                "__label__": "LINK",
+                "__source_uid__": CountedUid(f"missing{i}"),
+                "__target_uid__": "t",
+            }
+            for i in range(20)
+        ],
+    )
+    assert comparisons < 1000
+
+
 @pytest.mark.parametrize("reference", [[], {}])
 def test_unhashable_reference_is_invalid_uid(reference: object) -> None:
     """Unhashable references are diagnosed rather than stringified or indexed."""
