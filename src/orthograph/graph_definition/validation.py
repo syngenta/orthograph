@@ -1012,7 +1012,6 @@ class GraphValidator:
                         message="Relationship missing __source_uid__ or __target_uid__",
                     )
                 )
-                continue
 
             entity_id = f"rel[{i}]:{label}"
             invalid = False

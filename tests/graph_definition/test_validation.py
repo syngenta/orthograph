@@ -45,6 +45,16 @@ def test_node_only_duplicate_identity_reports_all_positions_once(
     ]
 
 
+def test_null_endpoint_is_diagnosed_as_invalid_uid(
+    filmography_model: GraphDefinition,
+) -> None:
+    """A null reference is invalid identity as well as a missing endpoint."""
+    result = GraphValidator(filmography_model).validate(
+        [], [{"__label__": "DIRECTED", "__source_uid__": None, "__target_uid__": "x"}]
+    )
+    assert "INVALID_UID" in {issue.code for issue in result.errors}
+
+
 # --- Validate nodes tests ---
 
 
