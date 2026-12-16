@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from pydantic import Field
 
+from orthograph.definition import validate_data
 from orthograph.graph_definition.graph_definition import GraphDefinition
 from orthograph.graph_definition.models import (
     CardinalitySpec,
@@ -497,6 +498,289 @@ def test_relationship_only_overloaded_label_cannot_select_first_shape() -> None:
         ]
     )
     assert [issue.code for issue in result.errors] == ["AMBIGUOUS_REFERENCE"]
+
+
+@pytest.mark.parametrize("duplicate", [False, True], ids=["pairs", "quarantine"])
+def test_ambiguity_diagnostics_are_deterministic_and_actionable(
+    overloaded_definition: GraphDefinition,
+    overloaded_collision_nodes: list[dict[str, Any]],
+    duplicate: bool,
+) -> None:
+    """Ambiguity names sorted signatures and distinguishes quarantined identities."""
+    nodes = (
+        [overloaded_collision_nodes[0]] * 2 + [overloaded_collision_nodes[1]]
+        if duplicate
+        else overloaded_collision_nodes
+    )
+    result = validate_data(
+        overloaded_definition,
+        nodes,
+        [
+            {
+                "__label__": "LINK",
+                "__source_uid__": "same",
+                "__target_uid__": "same",
+                "weight": 1,
+            }
+        ],
+    )
+    issue = next(
+        issue for issue in result.errors if issue.code == "AMBIGUOUS_REFERENCE"
+    )
+    assert (
+        issue.context.get("reason"),
+        issue.context.get("shapes"),
+        issue.context.get("remediation"),
+    ) == (
+        "quarantined_identity" if duplicate else "multiple_endpoint_pairs",
+        ["Source:LINK:Target"]
+        if duplicate
+        else ["Source:LINK:Other", "Source:LINK:Target"],
+        "Correct duplicate node identities in the supplied batch."
+        if duplicate
+        else "Correct UID references or narrow the declared endpoint shapes; "
+        "relationship properties cannot select a shape.",
+    )
+
+
+def test_undirected_distinct_pairs_share_signature_but_remain_ambiguous() -> None:
+    """Two undirected endpoint pairs are distinct even with one declared signature."""
+    result = validate_data(
+        identity_definition(shapes=(("Source", "Target", False),)),
+        [
+            {"__label__": label, "uid": uid, "kind": "node"}
+            for label in ("Target", "Source")
+            for uid in ("b", "a")
+        ],
+        [{"__label__": "LINK", "__source_uid__": "a", "__target_uid__": "b"}],
+    )
+    assert [
+        (issue.code, issue.context.get("reason"), issue.context.get("candidates"))
+        for issue in result.errors
+    ] == [
+        (
+            "AMBIGUOUS_REFERENCE",
+            "multiple_endpoint_pairs",
+            [
+                "Source:LINK:Target: Source(str, 'a') -> Target(str, 'b')",
+                "Source:LINK:Target: Source(str, 'b') -> Target(str, 'a')",
+            ],
+        ),
+    ]
+
+
+def test_quarantined_reference_with_missing_other_endpoint_names_shapes(
+    overloaded_definition: GraphDefinition,
+) -> None:
+    """Quarantine remains actionable even when no complete endpoint pair exists."""
+    result = validate_data(
+        overloaded_definition,
+        [{"__label__": "Source", "uid": "s", "kind": "node"}] * 2,
+        [{"__label__": "LINK", "__source_uid__": "s", "__target_uid__": "ghost"}],
+    )
+    issue = next(
+        issue for issue in result.errors if issue.code == "AMBIGUOUS_REFERENCE"
+    )
+    assert issue.context.get("shapes") == ["Source:LINK:Other", "Source:LINK:Target"]
+
+
+def test_overloaded_required_sibling_is_missing_in_supplied_batch(
+    overloaded_definition: GraphDefinition,
+    overloaded_nodes: list[dict[str, Any]],
+) -> None:
+    """Observing one required shape does not establish its same-label sibling."""
+    result = validate_data(
+        overloaded_definition,
+        overloaded_nodes,
+        [
+            {
+                "__label__": "LINK",
+                "__source_uid__": "s",
+                "__target_uid__": "t",
+                "weight": 1,
+            }
+        ],
+    )
+    assert [(issue.code, issue.entity_id) for issue in result.errors] == [
+        ("MISSING_REQUIRED_TYPE", "Source:LINK:Other")
+    ]
+
+
+def test_overloaded_disjoint_properties_and_bounds_validate_independently(
+    overloaded_definition: GraphDefinition,
+    overloaded_nodes: list[dict[str, Any]],
+) -> None:
+    """One Target edge and two Other edges obey different shape fields and bounds."""
+    result = validate_data(
+        overloaded_definition,
+        overloaded_nodes + [{"__label__": "Source", "uid": "idle", "kind": "node"}],
+        [
+            {
+                "__label__": "LINK",
+                "__source_uid__": "s",
+                "__target_uid__": "t",
+                "weight": 1,
+            },
+            *[
+                {
+                    "__label__": "LINK",
+                    "__source_uid__": "s",
+                    "__target_uid__": uid,
+                    "credit": "lead",
+                }
+                for uid in ("o1", "o2")
+            ],
+        ],
+    )
+    assert result.is_valid, result.issues
+
+
+@pytest.mark.parametrize("invalid", [{"weight": "bad"}, {"credit": "wrong shape"}])
+def test_property_invalid_overloaded_shape_is_present_but_not_counted(
+    overloaded_definition: GraphDefinition,
+    overloaded_nodes: list[dict[str, Any]],
+    invalid: dict[str, object],
+) -> None:
+    """Uniquely resolved invalid properties establish presence but leave degree zero."""
+    shape = overloaded_definition.get_relationship_type("Source", "LINK", "Target")
+    assert shape is not None
+    shape.__source_cardinality__ = "1..1"
+    result = validate_data(
+        overloaded_definition,
+        overloaded_nodes,
+        [
+            {
+                "__label__": "LINK",
+                "__source_uid__": "s",
+                "__target_uid__": "t",
+                **invalid,
+            }
+        ],
+    )
+    assert [
+        (issue.code, issue.entity_id, issue.context.get("actual"))
+        for issue in result.errors
+    ] == ([("EXTRA_PROPERTIES", "LINK:s->t", None)] if "credit" in invalid else []) + [
+        ("PROPERTY_VALIDATION_ERROR", "LINK:s->t", None),
+        ("CARDINALITY_VIOLATION", "Source:s", 0),
+        ("MISSING_REQUIRED_TYPE", "Source:LINK:Other", None),
+    ]
+
+
+@pytest.mark.parametrize("endpoint", ["same", "ghost", None])
+def test_unresolved_overloaded_records_establish_no_required_shape_presence(
+    overloaded_definition: GraphDefinition,
+    overloaded_collision_nodes: list[dict[str, Any]],
+    endpoint: str | None,
+) -> None:
+    """Ambiguous, dangling and invalid references establish neither overloaded shape."""
+    result = validate_data(
+        overloaded_definition,
+        overloaded_collision_nodes,
+        [
+            {
+                "__label__": "LINK",
+                "__source_uid__": "same",
+                "__target_uid__": endpoint,
+                "weight": 1,
+            }
+        ],
+    )
+    assert sorted(
+        issue.entity_id
+        for issue in result.errors
+        if issue.code == "MISSING_REQUIRED_TYPE"
+    ) == ["Source:LINK:Other", "Source:LINK:Target"]
+
+
+def test_disjoint_properties_never_disambiguate_endpoint_pairs(
+    overloaded_definition: GraphDefinition,
+    overloaded_collision_nodes: list[dict[str, Any]],
+) -> None:
+    """Target-only properties cannot choose between two possible endpoint pairs."""
+    result = validate_data(
+        overloaded_definition,
+        overloaded_collision_nodes,
+        [
+            {
+                "__label__": "LINK",
+                "__source_uid__": "same",
+                "__target_uid__": "same",
+                "weight": 1,
+            }
+        ],
+    )
+    assert sorted(issue.code for issue in result.errors) == [
+        "AMBIGUOUS_REFERENCE",
+        "MISSING_REQUIRED_TYPE",
+        "MISSING_REQUIRED_TYPE",
+    ]
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {"__label__": "LINK"},
+        {
+            "__label__": "LINK",
+            "__source_uid__": "s",
+            "__target_uid__": "ghost",
+            "weight": "bad",
+        },
+    ],
+)
+def test_single_required_shape_keeps_raw_envelope_presence(
+    record: dict[str, Any],
+) -> None:
+    """An invalid single-shape envelope still establishes legacy label presence."""
+    definition = identity_definition()
+    definition.relationship_types[0].__optional__ = False
+    result = validate_data(definition, [], [record])
+    assert "MISSING_REQUIRED_TYPE" not in {issue.code for issue in result.errors}
+
+
+def test_overloaded_relationship_model_instance_establishes_no_presence(
+    overloaded_definition: GraphDefinition,
+) -> None:
+    """A model instance carries properties but cannot establish overloaded endpoints."""
+    shape = overloaded_definition.get_relationship_type("Source", "LINK", "Target")
+    assert shape is not None
+    result = validate_data(overloaded_definition, [], [shape(weight=1)])
+    assert sorted(issue.code for issue in result.errors) == [
+        "INVALID_UID",
+        "INVALID_UID",
+        "MISSING_ENDPOINT",
+        "MISSING_REQUIRED_TYPE",
+        "MISSING_REQUIRED_TYPE",
+    ]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_overloaded_undirected_shape_presence_normalizes_reversed_records(
+    overloaded_definition: GraphDefinition,
+    overloaded_nodes: list[dict[str, Any]],
+    reverse: bool,
+) -> None:
+    """Either undirected orientation establishes only the resolved required shape."""
+    shape = overloaded_definition.get_relationship_type("Source", "LINK", "Target")
+    assert shape is not None
+    shape.__directed__ = False
+    source, target = ("t", "s") if reverse else ("s", "t")
+    result = validate_data(
+        overloaded_definition,
+        overloaded_nodes,
+        [
+            {
+                "__label__": "LINK",
+                "__source_uid__": source,
+                "__target_uid__": target,
+                "weight": 1,
+            }
+        ],
+    )
+    assert [(issue.code, issue.entity_id) for issue in result.errors] == [
+        ("MISSING_REQUIRED_TYPE", "Source:LINK:Other")
+    ]
 
 
 # --- Validate nodes tests ---

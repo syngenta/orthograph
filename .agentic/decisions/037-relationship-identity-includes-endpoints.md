@@ -212,6 +212,50 @@ This is a **breaking file-format change** with no backward-compatible read path 
 that relied on the mapping form. All fixtures, notebooks, and docs migrate to the list
 form.
 
+### 9. In-memory validation isolates the resolved declared shape (#51)
+
+Relationship records remain UID-only: `__source_uid__` / `__target_uid__` reference
+raw label/type/value node identities. Exactly one declared shape and endpoint pair
+must resolve before overloaded relationship properties are validated. Neither
+properties nor declaration order may select a shape. Undirected reversal normalizes
+to the declared absolute endpoint order; equivalent orientations are one candidate.
+Existing degree and conditional partition counts remain keyed by scoped node
+identity, `RelationshipModel.rel_key()` and side, without blending same-label shapes.
+
+`AMBIGUOUS_REFERENCE` preserves its existing code and reports sorted signatures,
+complete candidate pairs and supported remediation. Quarantined duplicates are
+distinguished from multiple endpoint pairs in context; all duplicates remain
+quarantined and retain `DUPLICATE_NODE_IDENTITY` with input positions.
+
+For overloaded labels, required (`__optional__ = False`) presence is checked per
+declared signature using uniquely resolved endpoint pairs. A property-invalid but
+uniquely resolved relationship establishes shape presence, while contributing no
+degree or conditional partition. Ambiguous/unresolved records establish neither.
+Single-shape labels retain raw-envelope presence compatibility; required node-label
+presence is unchanged. Missing required siblings use `MISSING_REQUIRED_TYPE` with
+the full signature rather than the bare label.
+
+“Missing” means **not observed in the supplied validation batch**, not globally
+absent or required for every node. Cardinality governs per-node participation and
+still checks missing partitions at zero. No accumulation, partial-batch mode or
+cross-batch completeness is implied. Splitting a batch changes cardinality and
+presence observations, so it is not a universally safe ambiguity remedy.
+
+Under umbrella [#64](https://github.com/syngenta/orthograph/issues/64), separate
+follow-ups retain the unresolved contract questions:
+
+- [#68](https://github.com/syngenta/orthograph/issues/68): UID-only references cannot
+  distinguish every legal cross-label collision; design an additive explicit
+  endpoint-reference contract, including metadata precedence and compatibility.
+- [#69](https://github.com/syngenta/orthograph/issues/69): batches need an explicit
+  completeness contract before partial-batch guarantees can be made; define how
+  presence, cardinality and missing partitions relate to completeness/accumulation.
+
+Both follow-ups must audit documentation, tutorials, tests and fixtures when their
+behavior or interfaces change. For #51, the in-memory how-to supplies concrete
+unique/ambiguous UID-only examples; the existing multi-shape tutorial addresses
+profile/database comparison, whose contract is unchanged here.
+
 ---
 
 ## Consequences
