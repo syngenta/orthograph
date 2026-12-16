@@ -73,7 +73,7 @@ def display_mermaid(obj: "GraphDefinition | str") -> None:
 def model_to_mermaid(graph_definition: GraphDefinition) -> str:
     """Convert a GraphDefinition to a Mermaid diagram string.
 
-    Shows nodes with properties (type, required/optional, UID marker) and
+    Shows nodes with properties (type, nullable '?' marker, UID marker) and
     relationships with cardinality labels.
     """
     lines = ["graph TD"]
@@ -83,7 +83,7 @@ def model_to_mermaid(graph_definition: GraphDefinition) -> str:
         prop_parts: list[str] = []
         for name, info in specs.items():
             type_name = info.python_type.__name__
-            marker = "" if info.is_required else "?"
+            marker = "?" if info.is_nullable else ""
             uid_marker = " UID" if name == nt.__uid_field__ else ""
             prop_parts.append(f"{name}: {type_name}{marker}{uid_marker}")
         props = ", ".join(prop_parts)
@@ -100,7 +100,8 @@ def model_to_mermaid(graph_definition: GraphDefinition) -> str:
         specs = rt.get_property_specs()
         if specs:
             props = ", ".join(
-                f"{name}: {info.python_type.__name__}" for name, info in specs.items()
+                f"{name}: {info.python_type.__name__}{'?' if info.is_nullable else ''}"
+                for name, info in specs.items()
             )
             label_parts.append(props)
 
