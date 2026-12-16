@@ -82,8 +82,11 @@ def test_yaml_rejects_inconsistent_field_semantics(spec: str) -> None:
 
 
 @pytest.mark.parametrize("data", [{}, {"value": None}, {"value": None, "uid": None}])
+@pytest.mark.parametrize(("name", "expected"), [("value", None), ("uid", "ready")])
 def test_yaml_models_validate_required_nullable_and_defaulted_uid(
     data: dict[str, object],
+    name: str,
+    expected: object,
 ) -> None:
     """YAML models enforce input requiredness independently of UID defaults."""
     definition = load_yaml_string(
@@ -93,16 +96,18 @@ def test_yaml_models_validate_required_nullable_and_defaulted_uid(
     )
     model = definition.node_types[0]
     if data == {"value": None}:
-        assert model.model_validate(data).model_dump() == {
-            "value": None,
-            "uid": "ready",
-        }
+        assert model.model_validate(data).model_dump()[name] == expected
     else:
         with pytest.raises(ValidationError):
             model.model_validate(data)
 
 
-def test_yaml_roundtrip_literal_collection_defaults(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("name", "expected"), [("values", ["ready"]), ("mapping", {"count": 5})]
+)
+def test_yaml_roundtrip_literal_collection_defaults(
+    tmp_path: Path, name: str, expected: object
+) -> None:
     """Safe YAML round-trips list and mapping defaults without nullable widening."""
 
     class Item(NodeModel):
@@ -115,13 +120,15 @@ def test_yaml_roundtrip_literal_collection_defaults(tmp_path: Path) -> None:
         GraphDefinition(name="semantics", node_types=[Item], relationship_types=[]),
         path,
     )
-    assert load_yaml_file(path).node_types[0].model_validate({}).model_dump() == {
-        "values": ["ready"],
-        "mapping": {"count": 5},
-    }
+    assert (
+        load_yaml_file(path).node_types[0].model_validate({}).model_dump()[name]
+        == expected
+    )
 
 
 @pytest.mark.parametrize("kind", ["node", "relationship"])
+@pytest.mark.parametrize("aspect", ["is_required", "is_nullable", "default"])
+@pytest.mark.parametrize("roundtrip", [False, True])
 @pytest.mark.parametrize(
     ("spec", "required", "nullable", "default"),
     [
@@ -148,6 +155,8 @@ def test_yaml_roundtrip_independent_field_semantics(
     required: bool,
     nullable: bool,
     default: object,
+    aspect: str,
+    roundtrip: bool,
 ) -> None:
     """Both entity kinds round-trip independent input and stored semantics."""
     properties = f"    properties:\n      value: {spec}\n"
@@ -163,12 +172,11 @@ def test_yaml_roundtrip_independent_field_semantics(
     path = tmp_path / "semantics.yaml"
     save_yaml_file(definition, path)
     reloaded = load_yaml_file(path)
-    infos = []
-    for graph in [definition, reloaded]:
-        model = graph.node_types[0] if kind == "node" else graph.relationship_types[0]
-        info = model.get_property_specs()["value"]
-        infos.append((info.is_required, info.is_nullable, info.default))
-    assert infos == [(required, nullable, default)] * 2
+    graph = reloaded if roundtrip else definition
+    model = graph.node_types[0] if kind == "node" else graph.relationship_types[0]
+    info = model.get_property_specs()["value"]
+    expected = {"is_required": required, "is_nullable": nullable, "default": default}
+    assert getattr(info, aspect) == expected[aspect]
 
 
 @pytest.fixture()

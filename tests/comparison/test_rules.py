@@ -121,6 +121,7 @@ def test_nullable_literals_do_not_require_stored_presence(
 @pytest.mark.parametrize("required", [True, False])
 @pytest.mark.parametrize("nullable", [True, False])
 @pytest.mark.parametrize("entity_type", [EntityType.NODE, EntityType.RELATIONSHIP])
+@pytest.mark.parametrize("attribute", ["code", "severity"])
 @pytest.mark.parametrize(
     ("rule", "observation", "code", "severity"),
     [
@@ -149,6 +150,7 @@ def test_stored_property_rules_depend_on_nullability_only(
     observation: PropertyProfile | None,
     code: str,
     severity: Severity,
+    attribute: str,
 ) -> None:
     """Stored presence rules ignore input defaults and retain codes and severities."""
     context = _ctx(
@@ -162,8 +164,9 @@ def test_stored_property_rules_depend_on_nullability_only(
         right=observation,
         extra={"label": "Item", "prop_name": "value", "entity_type": entity_type},
     )
-    assert [(issue.code, issue.severity) for issue in rule(context)] == (
-        [] if nullable else [(code, severity)]
+    expected = code if attribute == "code" else severity
+    assert [getattr(issue, attribute) for issue in rule(context)] == (
+        [] if nullable else [expected]
     )
 
 
@@ -499,9 +502,18 @@ def test_unexpected_rel_type_rule_satisfies_protocol():
 # ---------------------------------------------------------------------------
 
 
-def test_missing_property_rule_code_and_severity():
-    from orthograph.graph_definition.property_spec import TypeInfo
-
+@pytest.mark.parametrize(
+    ("attribute", "expected"),
+    [
+        ("code", "MISSING_PROPERTY"),
+        ("severity", Severity.ERROR),
+        ("entity_id", "Person.score"),
+    ],
+)
+def test_missing_property_rule_code_and_severity(
+    attribute: str, expected: object
+) -> None:
+    """Missing stored properties retain each diagnostic attribute independently."""
     rule = MissingPropertyRule()
     ctx = _ctx(
         address="Person.score",
@@ -512,10 +524,7 @@ def test_missing_property_rule_code_and_severity():
         extra={"label": "Person", "prop_name": "score", "entity_type": EntityType.NODE},
     )
     issues = list(rule(ctx))
-    assert len(issues) == 1
-    assert issues[0].code == "MISSING_PROPERTY"
-    assert issues[0].severity == Severity.ERROR
-    assert issues[0].entity_id == "Person.score"
+    assert [getattr(issue, attribute) for issue in issues] == [expected]
 
 
 def test_missing_property_rule_satisfies_protocol():
@@ -552,11 +561,15 @@ def test_unexpected_property_rule_satisfies_protocol():
 # ---------------------------------------------------------------------------
 
 
-def test_property_incomplete_rule_code_and_severity():
-    from orthograph.graph_definition.property_spec import TypeInfo
-
+@pytest.mark.parametrize(
+    ("attribute", "expected"),
+    [("code", "PROPERTY_INCOMPLETE"), ("severity", Severity.WARNING)],
+)
+def test_property_incomplete_rule_code_and_severity(
+    attribute: str, expected: object
+) -> None:
+    """Incomplete stored properties retain each diagnostic attribute independently."""
     rule = PropertyIncompleteRule()
-    # declared required=True, observed present_count < total_count → incomplete
     ctx = _ctx(
         address="Person.age",
         left=TypeInfo(
@@ -566,14 +579,11 @@ def test_property_incomplete_rule_code_and_severity():
         extra={"label": "Person", "prop_name": "age", "entity_type": EntityType.NODE},
     )
     issues = list(rule(ctx))
-    assert len(issues) == 1
-    assert issues[0].code == "PROPERTY_INCOMPLETE"
-    assert issues[0].severity == Severity.WARNING
+    assert [getattr(issue, attribute) for issue in issues] == [expected]
 
 
-def test_property_incomplete_rule_no_issue_when_complete():
-    from orthograph.graph_definition.property_spec import TypeInfo
-
+def test_property_incomplete_rule_no_issue_when_complete() -> None:
+    """Complete stored properties produce no incomplete-property diagnostic."""
     rule = PropertyIncompleteRule()
     ctx = _ctx(
         address="Person.name",
@@ -586,9 +596,8 @@ def test_property_incomplete_rule_no_issue_when_complete():
     assert list(rule(ctx)) == []
 
 
-def test_property_incomplete_rule_no_issue_when_not_required():
-    from orthograph.graph_definition.property_spec import TypeInfo
-
+def test_property_incomplete_rule_no_issue_when_not_required() -> None:
+    """Nullable stored properties impose no completeness requirement."""
     rule = PropertyIncompleteRule()
     ctx = _ctx(
         address="Person.age",
@@ -610,11 +619,15 @@ def test_property_incomplete_rule_satisfies_protocol():
 # ---------------------------------------------------------------------------
 
 
-def test_property_type_mismatch_rule_code_and_severity():
-    from orthograph.graph_definition.property_spec import TypeInfo
-
+@pytest.mark.parametrize(
+    ("attribute", "expected"),
+    [("code", "PROPERTY_TYPE_MISMATCH"), ("severity", Severity.ERROR)],
+)
+def test_property_type_mismatch_rule_code_and_severity(
+    attribute: str, expected: object
+) -> None:
+    """Type mismatches retain each diagnostic attribute independently."""
     rule = PropertyTypeMismatchRule()
-    # declared str, observed Long (maps to int) → mismatch
     ctx = _ctx(
         address="Person.age",
         left=TypeInfo(
@@ -629,14 +642,11 @@ def test_property_type_mismatch_rule_code_and_severity():
         extra={"label": "Person", "prop_name": "age", "entity_type": EntityType.NODE},
     )
     issues = list(rule(ctx))
-    assert len(issues) == 1
-    assert issues[0].code == "PROPERTY_TYPE_MISMATCH"
-    assert issues[0].severity == Severity.ERROR
+    assert [getattr(issue, attribute) for issue in issues] == [expected]
 
 
-def test_property_type_mismatch_rule_no_issue_when_types_match():
-    from orthograph.graph_definition.property_spec import TypeInfo
-
+def test_property_type_mismatch_rule_no_issue_when_types_match() -> None:
+    """Matching stored types produce no mismatch diagnostic."""
     rule = PropertyTypeMismatchRule()
     ctx = _ctx(
         address="Person.name",
@@ -663,7 +673,10 @@ def test_property_type_mismatch_rule_satisfies_protocol():
 # ---------------------------------------------------------------------------
 
 
-def test_property_type_mismatch_empty_counts_byte_for_byte_today():
+@pytest.mark.parametrize(
+    "aspect", ["count", "code", "severity", "message", "prevalence"]
+)
+def test_property_type_mismatch_empty_counts_byte_for_byte_today(aspect: str) -> None:
     """observed_type_counts == {} → identical to legacy behaviour (regression guard)."""
     rule = PropertyTypeMismatchRule()
     ctx = _ctx(
@@ -681,17 +694,28 @@ def test_property_type_mismatch_empty_counts_byte_for_byte_today():
         extra={"label": "Person", "prop_name": "age", "entity_type": EntityType.NODE},
     )
     issues = list(rule(ctx))
-    assert len(issues) == 1
-    assert issues[0].code == "PROPERTY_TYPE_MISMATCH"
-    assert issues[0].severity == Severity.ERROR
-    assert issues[0].message == (
-        "Property 'age' on Person has observed type 'Long' (Python: int), expected str"
-    )
-    # No prevalence context when counts are absent.
-    assert "off_type_share" not in (issues[0].context or {})
+    match aspect:
+        case "count":
+            actual = len(issues) == 1
+        case "code":
+            actual = issues[0].code == "PROPERTY_TYPE_MISMATCH"
+        case "severity":
+            actual = issues[0].severity == Severity.ERROR
+        case "message":
+            actual = issues[0].message == (
+                "Property 'age' on Person has observed type 'Long' "
+                "(Python: int), expected str"
+            )
+        case "prevalence":
+            actual = "off_type_share" not in (issues[0].context or {})
+    assert actual
 
 
-def test_property_type_mismatch_systematic_share_is_error():
+@pytest.mark.parametrize(
+    "aspect",
+    ["count", "code", "severity", "message", "off_type_count", "total_count", "share"],
+)
+def test_property_type_mismatch_systematic_share_is_error(aspect: str) -> None:
     """A systematic off-type share (>= threshold) → ERROR with prevalence in message."""
     rule = PropertyTypeMismatchRule()
     ctx = _ctx(
@@ -709,17 +733,26 @@ def test_property_type_mismatch_systematic_share_is_error():
         extra={"label": "Person", "prop_name": "age", "entity_type": EntityType.NODE},
     )
     issues = list(rule(ctx))
-    assert len(issues) == 1
-    assert issues[0].code == "PROPERTY_TYPE_MISMATCH"
-    assert issues[0].severity == Severity.ERROR
-    # 60 of 100 are the off-type 'Long'.
-    assert "60.0%" in issues[0].message
-    assert issues[0].context["off_type_count"] == 60
-    assert issues[0].context["total_count"] == 100
-    assert issues[0].context["off_type_share"] == pytest.approx(0.6)
+    match aspect:
+        case "count":
+            actual = len(issues) == 1
+        case "code":
+            actual = issues[0].code == "PROPERTY_TYPE_MISMATCH"
+        case "severity":
+            actual = issues[0].severity == Severity.ERROR
+        case "message":
+            actual = "60.0%" in issues[0].message
+        case "off_type_count":
+            actual = issues[0].context["off_type_count"] == 60
+        case "total_count":
+            actual = issues[0].context["total_count"] == 100
+        case "share":
+            actual = issues[0].context["off_type_share"] == pytest.approx(0.6)
+    assert actual
 
 
-def test_property_type_mismatch_negligible_share_is_warning():
+@pytest.mark.parametrize("aspect", ["count", "code", "severity", "message", "share"])
+def test_property_type_mismatch_negligible_share_is_warning(aspect: str) -> None:
     """A negligible off-type share (< threshold) → WARNING, code unchanged."""
     rule = PropertyTypeMismatchRule()
     ctx = _ctx(
@@ -737,14 +770,21 @@ def test_property_type_mismatch_negligible_share_is_warning():
         extra={"label": "Person", "prop_name": "age", "entity_type": EntityType.NODE},
     )
     issues = list(rule(ctx))
-    assert len(issues) == 1
-    assert issues[0].code == "PROPERTY_TYPE_MISMATCH"
-    assert issues[0].severity == Severity.WARNING
-    assert "0.1%" in issues[0].message
-    assert issues[0].context["off_type_share"] == pytest.approx(0.001)
+    match aspect:
+        case "count":
+            actual = len(issues) == 1
+        case "code":
+            actual = issues[0].code == "PROPERTY_TYPE_MISMATCH"
+        case "severity":
+            actual = issues[0].severity == Severity.WARNING
+        case "message":
+            actual = "0.1%" in issues[0].message
+        case "share":
+            actual = issues[0].context["off_type_share"] == pytest.approx(0.001)
+    assert actual
 
 
-def test_property_type_mismatch_share_at_threshold_is_error():
+def test_property_type_mismatch_share_at_threshold_is_error() -> None:
     """Off-type share exactly at the threshold counts as systematic (ERROR)."""
     rule = PropertyTypeMismatchRule(severity_threshold=0.05)
     ctx = _ctx(
@@ -762,11 +802,16 @@ def test_property_type_mismatch_share_at_threshold_is_error():
         extra={"label": "Person", "prop_name": "age", "entity_type": EntityType.NODE},
     )
     issues = list(rule(ctx))
-    assert len(issues) == 1
-    assert issues[0].severity == Severity.ERROR
+    assert [issue.severity for issue in issues] == [Severity.ERROR]
 
 
-def test_property_type_mismatch_per_off_type_share_with_multiple_mismatches():
+@pytest.mark.parametrize(
+    ("observed_type", "severity"),
+    [("Long", Severity.ERROR), ("Double", Severity.WARNING)],
+)
+def test_property_type_mismatch_per_off_type_share_with_multiple_mismatches(
+    observed_type: str, severity: Severity
+) -> None:
     """Each off-type is judged on its own share (one issue per mismatching type)."""
     rule = PropertyTypeMismatchRule(severity_threshold=0.05)
     ctx = _ctx(
@@ -785,11 +830,23 @@ def test_property_type_mismatch_per_off_type_share_with_multiple_mismatches():
     )
     issues = list(rule(ctx))
     by_type = {i.context["observed_type"]: i for i in issues}
-    assert by_type["Long"].severity == Severity.ERROR  # 49% systematic
-    assert by_type["Double"].severity == Severity.WARNING  # 1% negligible
+    assert by_type[observed_type].severity == severity
 
 
-def test_property_type_mismatch_off_type_absent_from_populated_counts_is_legacy_error():
+@pytest.mark.parametrize(
+    "aspect",
+    [
+        "counted_severity",
+        "counted_share",
+        "uncounted_code",
+        "uncounted_severity",
+        "uncounted_message",
+        "uncounted_share",
+    ],
+)
+def test_property_type_mismatch_off_type_absent_from_populated_counts_is_legacy_error(
+    aspect: str,
+) -> None:
     """A populated counts map missing one off-type → legacy ERROR for that type.
 
     A populated value scan should count every present
@@ -803,7 +860,6 @@ def test_property_type_mismatch_off_type_absent_from_populated_counts_is_legacy_
         left=TypeInfo(
             annotation=str, python_type=str, is_required=True, is_nullable=False
         ),
-        # 'Double' is observed as an off-type but absent from the counts map.
         right=PropertyProfile(
             name="age",
             present_count=100,
@@ -815,18 +871,25 @@ def test_property_type_mismatch_off_type_absent_from_populated_counts_is_legacy_
     )
     issues = list(rule(ctx))
     by_type = {i.context["observed_type"] if i.context else None: i for i in issues}
-    # 'Long' has a share (50/100) → systematic ERROR with prevalence context.
-    assert by_type["Long"].severity == Severity.ERROR
-    assert by_type["Long"].context["off_type_share"] == pytest.approx(0.5)
-    # 'Double' is uncounted → legacy ERROR, no prevalence, empty context.
     double = next(i for i in issues if i.context in (None, {}))
-    assert double.code == "PROPERTY_TYPE_MISMATCH"
-    assert double.severity == Severity.ERROR
-    assert "of observed values" not in double.message
-    assert "off_type_share" not in (double.context or {})
+    match aspect:
+        case "counted_severity":
+            actual = by_type["Long"].severity == Severity.ERROR
+        case "counted_share":
+            actual = by_type["Long"].context["off_type_share"] == pytest.approx(0.5)
+        case "uncounted_code":
+            actual = double.code == "PROPERTY_TYPE_MISMATCH"
+        case "uncounted_severity":
+            actual = double.severity == Severity.ERROR
+        case "uncounted_message":
+            actual = "of observed values" not in double.message
+        case "uncounted_share":
+            actual = "off_type_share" not in (double.context or {})
+    assert actual
 
 
-def test_property_type_mismatch_matching_types_excluded_from_share():
+@pytest.mark.parametrize("aspect", ["count", "share", "severity"])
+def test_property_type_mismatch_matching_types_excluded_from_share(aspect: str) -> None:
     """The off-type share is over the full present population, not just off-types."""
     rule = PropertyTypeMismatchRule(severity_threshold=0.05)
     ctx = _ctx(
@@ -834,7 +897,6 @@ def test_property_type_mismatch_matching_types_excluded_from_share():
         left=TypeInfo(
             annotation=str, python_type=str, is_required=True, is_nullable=False
         ),
-        # only 'Long' is off-type; 'String' matches and stays silent.
         right=PropertyProfile(
             name="name",
             present_count=200,
@@ -845,9 +907,14 @@ def test_property_type_mismatch_matching_types_excluded_from_share():
         extra={"label": "Person", "prop_name": "name", "entity_type": EntityType.NODE},
     )
     issues = list(rule(ctx))
-    assert len(issues) == 1  # only the off-type 'Long'
-    assert issues[0].context["off_type_share"] == pytest.approx(0.01)  # 2/200
-    assert issues[0].severity == Severity.WARNING
+    match aspect:
+        case "count":
+            actual = len(issues) == 1
+        case "share":
+            actual = issues[0].context["off_type_share"] == pytest.approx(0.01)
+        case "severity":
+            actual = issues[0].severity == Severity.WARNING
+    assert actual
 
 
 # ---------------------------------------------------------------------------
@@ -1450,7 +1517,13 @@ class _Status(Enum):
 # ---------------------------------------------------------------------------
 
 
-def test_property_incomplete_rule_fires_on_completeness_below_one():
+@pytest.mark.parametrize(
+    ("attribute", "expected"),
+    [("code", "PROPERTY_INCOMPLETE"), ("severity", Severity.WARNING)],
+)
+def test_property_incomplete_rule_fires_on_completeness_below_one(
+    attribute: str, expected: object
+) -> None:
     """Declared-required + completeness < 1.0 → PROPERTY_INCOMPLETE (WARNING)."""
     rule = PropertyIncompleteRule()
     ctx = _ctx(
@@ -1462,9 +1535,7 @@ def test_property_incomplete_rule_fires_on_completeness_below_one():
         extra={"label": "Person", "prop_name": "age", "entity_type": EntityType.NODE},
     )
     issues = list(rule(ctx))
-    assert len(issues) == 1
-    assert issues[0].code == "PROPERTY_INCOMPLETE"
-    assert issues[0].severity == Severity.WARNING
+    assert [getattr(issue, attribute) for issue in issues] == [expected]
 
 
 # ---------------------------------------------------------------------------
@@ -1475,6 +1546,7 @@ def test_property_incomplete_rule_fires_on_completeness_below_one():
 def _constraint_ctx(
     constraint_required: bool | None, *, is_required: bool = True
 ) -> RuleContext:
+    """Construct a stored-property constraint context with matching nullability."""
     return _ctx(
         address="Person.name",
         left=TypeInfo(
@@ -1544,6 +1616,7 @@ def test_constraint_presence_rule_optional_false_or_none_silent():
 
 
 def _enum_ctx(distribution: BoundedDistribution | None) -> RuleContext:
+    """Construct a declared enum property and its observed distribution."""
     return _ctx(
         address="Person.status",
         left=TypeInfo(
@@ -1615,7 +1688,7 @@ def test_enum_value_rule_no_histogram_unverifiable():
     assert issues[0].code == "PROPERTY_VALUE_UNVERIFIABLE"
 
 
-def test_enum_value_rule_silent_for_non_enum_property():
+def test_enum_value_rule_silent_for_non_enum_property() -> None:
     """Non-enum declared property → rule no-ops (value comparison is enum-only)."""
     rule = PropertyEnumValueRule()
     ctx = _ctx(
@@ -1721,6 +1794,7 @@ def test_enum_value_rule_complete_histogram_still_reports_unobserved():
 
 
 def _type_ctx(python_type: type, observed_types: list[str]) -> RuleContext:
+    """Construct a non-nullable property type comparison context."""
     return _ctx(
         address="Movie.genre",
         left=TypeInfo(

@@ -174,7 +174,7 @@ def test_generated_input_guard_respects_accepted_name_settings(
             "__target_label__": "Endpoint",
         },
     )
-    model = type(
+    model: Any = type(
         "ConfiguredItem",
         (parent,),
         {
@@ -195,11 +195,10 @@ def test_generated_input_guard_respects_accepted_name_settings(
             generated.model_validate(data)
 
 
-@pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
-def test_generated_models_preserve_completed_fields(
+def _completed_fields_model(
     base: type[NodeModel] | type[RelationshipModel],
-) -> None:
-    """Generated node and relationship fields keep unevaluated Pydantic defaults."""
+) -> tuple[type[NodeModel] | type[RelationshipModel], list[str]]:
+    """Build completed fields with a recorder for actual factory execution."""
     calls: list[str] = []
 
     def make_value() -> str:
@@ -229,31 +228,51 @@ def test_generated_models_preserve_completed_fields(
         },
     )
 
+    return model, calls
+
+
+@pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+def test_generated_models_do_not_execute_factories(
+    base: type[NodeModel] | type[RelationshipModel],
+) -> None:
+    """Generating node and relationship classes leaves factories unevaluated."""
+    model, calls = _completed_fields_model(base)
+    _generate_model(model)
+    assert calls == []
+
+
+@pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "nullable_required",
+        "nullable_default",
+        "defaulted",
+        "factory_value",
+        "generic",
+        "mixed",
+    ],
+)
+@pytest.mark.parametrize(
+    "aspect", ["annotation", "is_required", "default_factory", "default"]
+)
+def test_generated_models_preserve_completed_fields(
+    base: type[NodeModel] | type[RelationshipModel],
+    name: str,
+    aspect: str,
+) -> None:
+    """Each generated field retains its individual completed Pydantic metadata."""
+    model, _ = _completed_fields_model(base)
     generated = _generate_model(model)
-    assert (
-        {
-            name: (
-                field.annotation,
-                field.is_required(),
-                field.default_factory,
-                field.default,
-            )
-            for name, field in generated.model_fields.items()
-            if name in model.model_fields
-        },
-        calls,
-    ) == (
-        {
-            name: (
-                field.annotation,
-                field.is_required(),
-                field.default_factory,
-                field.default,
-            )
-            for name, field in model.model_fields.items()
-        },
-        [],
-    )
+    actual: Any
+    expected: Any
+    if aspect == "is_required":
+        actual = generated.model_fields[name].is_required()
+        expected = model.model_fields[name].is_required()
+    else:
+        actual = getattr(generated.model_fields[name], aspect)
+        expected = getattr(model.model_fields[name], aspect)
+    assert actual == expected
 
 
 # ---------------------------------------------------------------------------
@@ -262,6 +281,10 @@ def test_generated_models_preserve_completed_fields(
 
 
 @pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("nullable_required", None), ("defaulted", 5), ("values", [])],
+)
 @pytest.mark.parametrize(
     ("data", "valid"),
     [
@@ -275,6 +298,8 @@ def test_generated_models_validate_independent_semantics(
     base: type[NodeModel] | type[RelationshipModel],
     data: dict[str, object],
     valid: bool,
+    name: str,
+    expected: object,
 ) -> None:
     """Generated models require nullable inputs and validate non-nullable defaults."""
     model: Any = type(
@@ -297,11 +322,7 @@ def test_generated_models_validate_independent_semantics(
     generated = _generate_model(model)
     if valid:
         instance = generated.model_validate(data).model_dump()
-        assert {name: instance[name] for name in model.model_fields} == {
-            "nullable_required": None,
-            "defaulted": 5,
-            "values": [],
-        }
+        assert instance[name] == expected
     else:
         with pytest.raises(pydantic.ValidationError):
             generated.model_validate(data)

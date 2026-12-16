@@ -20,6 +20,7 @@ from orthograph.graph_definition.models import (
 
 @pytest.mark.parametrize("side", ["source", "target"])
 @pytest.mark.parametrize("endpoint", ["source", "target"])
+@pytest.mark.parametrize("attribute", ["code", "severity", "context"])
 @pytest.mark.parametrize(
     ("annotation", "default", "nullable"),
     [
@@ -33,7 +34,12 @@ from orthograph.graph_definition.models import (
     ],
 )
 def test_discriminator_contract_depends_on_nullability(
-    side: str, endpoint: str, annotation: Any, default: Any, nullable: bool
+    side: str,
+    endpoint: str,
+    annotation: Any,
+    default: Any,
+    nullable: bool,
+    attribute: str,
 ) -> None:
     """Both absolute endpoints reject nullable discriminators regardless of defaults."""
     discriminator = type(
@@ -79,14 +85,11 @@ def test_discriminator_contract_depends_on_nullability(
         issues = error.issues
     else:
         issues = definition.validate_structure().issues
-    assert [(issue.code, issue.severity, issue.context) for issue in issues] == (
-        [
-            (
-                "CARDINALITY_DISCRIMINATOR_OPTIONAL",
-                Severity.ERROR,
-                {"side": side, "node": "Discriminator", "key": "kind"},
-            )
-        ]
-        if nullable
-        else []
+    expected = {
+        "code": "CARDINALITY_DISCRIMINATOR_OPTIONAL",
+        "severity": Severity.ERROR,
+        "context": {"side": side, "node": "Discriminator", "key": "kind"},
+    }
+    assert [getattr(issue, attribute) for issue in issues] == (
+        [expected[attribute]] if nullable else []
     )

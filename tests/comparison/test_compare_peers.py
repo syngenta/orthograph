@@ -32,6 +32,11 @@ from orthograph.graph_profile.models import (
 
 
 @pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    ("attribute", "expected"),
+    [("code", "PROPERTY_TYPE_CHANGED"), ("severity", Severity.INFO)],
+)
 @pytest.mark.parametrize(
     ("left_annotation", "right_annotation", "left_default", "right_default", "changed"),
     [
@@ -51,6 +56,9 @@ def test_definition_field_drift_compares_annotations_not_defaults(
     left_default: Any,
     right_default: Any,
     changed: bool,
+    reverse: bool,
+    attribute: str,
+    expected: object,
 ) -> None:
     """Both directions report annotation drift, never input default drift."""
     definitions = []
@@ -80,13 +88,12 @@ def test_definition_field_drift_compares_annotations_not_defaults(
                 relationship_types=[entity] if base is RelationshipModel else [],
             )
         )
-    results = [
-        compare_definitions(definitions[0], definitions[1]),
-        compare_definitions(definitions[1], definitions[0]),
-    ]
-    assert [
-        [(issue.code, issue.severity) for issue in result.issues] for result in results
-    ] == [[("PROPERTY_TYPE_CHANGED", Severity.INFO)] if changed else []] * 2
+    if reverse:
+        definitions.reverse()
+    result = compare_definitions(definitions[0], definitions[1])
+    assert [getattr(issue, attribute) for issue in result.issues] == (
+        [expected] if changed else []
+    )
 
 
 # ---------------------------------------------------------------------------

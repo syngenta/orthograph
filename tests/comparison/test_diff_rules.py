@@ -18,6 +18,8 @@ Coverage:
 
 from typing import Any, Optional
 
+import pytest
+
 from orthograph.comparison.diff_rules import (
     CardinalityChangedRule,
     CountChangedRule,
@@ -453,16 +455,24 @@ def test_rel_type_only_in_right_noop_when_left_present():
 # ---------------------------------------------------------------------------
 
 
-def test_property_only_in_left_fires_type_info():
+@pytest.mark.parametrize(
+    ("attribute", "expected"),
+    [
+        ("code", "PROPERTY_ONLY_IN_LEFT"),
+        ("severity", Severity.INFO),
+        ("entity_type", EntityType.NODE),
+        ("entity_id", "Person.name"),
+    ],
+)
+def test_property_only_in_left_fires_type_info(
+    attribute: str, expected: object
+) -> None:
+    """Left-only declarations retain each diagnostic attribute independently."""
     rule = PropertyOnlyInLeftRule()
     ti = TypeInfo(annotation=str, python_type=str, is_required=True, is_nullable=False)
     ctx = _ctx(left=ti, right=None, address="Person.name", extra=_PROP_EXTRA_NODE)
     issues = list(rule(ctx))
-    assert len(issues) == 1
-    assert issues[0].code == "PROPERTY_ONLY_IN_LEFT"
-    assert issues[0].severity == Severity.INFO
-    assert issues[0].entity_type == EntityType.NODE
-    assert issues[0].entity_id == "Person.name"
+    assert [getattr(issue, attribute) for issue in issues] == [expected]
 
 
 def test_property_only_in_left_fires_property_profile():
@@ -474,7 +484,8 @@ def test_property_only_in_left_fires_property_profile():
     assert issues[0].code == "PROPERTY_ONLY_IN_LEFT"
 
 
-def test_property_only_in_left_noop_when_right_present():
+def test_property_only_in_left_noop_when_right_present() -> None:
+    """A declaration present on both sides is not left-only."""
     rule = PropertyOnlyInLeftRule()
     ti = TypeInfo(annotation=str, python_type=str, is_required=True, is_nullable=False)
     ctx = _ctx(left=ti, right=ti, address="Person.name", extra=_PROP_EXTRA_NODE)
@@ -494,7 +505,16 @@ def test_property_only_in_left_noop_no_prop_name():
 # ---------------------------------------------------------------------------
 
 
-def test_property_only_in_right_fires():
+@pytest.mark.parametrize(
+    ("attribute", "expected"),
+    [
+        ("code", "PROPERTY_ONLY_IN_RIGHT"),
+        ("severity", Severity.INFO),
+        ("entity_id", "Person.age"),
+    ],
+)
+def test_property_only_in_right_fires(attribute: str, expected: object) -> None:
+    """Right-only declarations retain each diagnostic attribute independently."""
     rule = PropertyOnlyInRightRule()
     ti = TypeInfo(
         annotation=int | None, python_type=int, is_required=False, is_nullable=True
@@ -502,13 +522,11 @@ def test_property_only_in_right_fires():
     extra = {"label": "Person", "prop_name": "age", "entity_type": EntityType.NODE}
     ctx = _ctx(left=None, right=ti, address="Person.age", extra=extra)
     issues = list(rule(ctx))
-    assert len(issues) == 1
-    assert issues[0].code == "PROPERTY_ONLY_IN_RIGHT"
-    assert issues[0].severity == Severity.INFO
-    assert issues[0].entity_id == "Person.age"
+    assert [getattr(issue, attribute) for issue in issues] == [expected]
 
 
-def test_property_only_in_right_noop_when_left_present():
+def test_property_only_in_right_noop_when_left_present() -> None:
+    """A declaration present on both sides is not right-only."""
     rule = PropertyOnlyInRightRule()
     ti = TypeInfo(
         annotation=int | None, python_type=int, is_required=False, is_nullable=True
@@ -529,7 +547,9 @@ def test_property_only_in_right_noop_no_prop_name():
 # ---------------------------------------------------------------------------
 
 
-def test_property_type_changed_fires_type_info():
+@pytest.mark.parametrize("aspect", ["code", "severity", "left", "right"])
+def test_property_type_changed_fires_type_info(aspect: str) -> None:
+    """Changed annotations retain each diagnostic attribute independently."""
     rule = PropertyTypeChangedRule()
     ti_left = TypeInfo(
         annotation=str, python_type=str, is_required=True, is_nullable=False
@@ -541,14 +561,20 @@ def test_property_type_changed_fires_type_info():
         left=ti_left, right=ti_right, address="Person.name", extra=_PROP_EXTRA_NODE
     )
     issues = list(rule(ctx))
-    assert len(issues) == 1
-    assert issues[0].code == "PROPERTY_TYPE_CHANGED"
-    assert issues[0].severity == Severity.INFO
-    assert issues[0].context["left"] is str
-    assert issues[0].context["right"] is int
+    match aspect:
+        case "code":
+            actual = [issue.code for issue in issues] == ["PROPERTY_TYPE_CHANGED"]
+        case "severity":
+            actual = [issue.severity for issue in issues] == [Severity.INFO]
+        case "left":
+            actual = [issue.context["left"] for issue in issues] == [str]
+        case "right":
+            actual = [issue.context["right"] for issue in issues] == [int]
+    assert actual
 
 
-def test_property_type_changed_noop_same_type_info():
+def test_property_type_changed_noop_same_type_info() -> None:
+    """Equal declared annotations produce no type drift."""
     rule = PropertyTypeChangedRule()
     ti = TypeInfo(annotation=str, python_type=str, is_required=True, is_nullable=False)
     ctx = _ctx(left=ti, right=ti, address="Person.name", extra=_PROP_EXTRA_NODE)
@@ -585,7 +611,7 @@ def test_property_type_changed_noop_same_property_profile():
     assert list(rule(ctx)) == []
 
 
-def test_property_type_changed_noop_mixed_shape():
+def test_property_type_changed_noop_mixed_shape() -> None:
     """TypeInfo vs PropertyProfile must not fire (wrong comparison family)."""
     rule = PropertyTypeChangedRule()
     ti = TypeInfo(annotation=str, python_type=str, is_required=True, is_nullable=False)
@@ -617,7 +643,8 @@ def test_property_type_changed_noop_empty_observed_types():
     assert list(rule(ctx)) == []
 
 
-def test_property_type_changed_noop_no_prop_name():
+def test_property_type_changed_noop_no_prop_name() -> None:
+    """Non-property addresses produce no property type drift."""
     rule = PropertyTypeChangedRule()
     ti = TypeInfo(annotation=str, python_type=str, is_required=True, is_nullable=False)
     ctx = _ctx(left=ti, right=ti, address="Person")
@@ -990,27 +1017,26 @@ def test_cardinality_changed_noop_for_property_address():
 # ---------------------------------------------------------------------------
 
 
-def test_all_emitted_issues_are_info():
+@pytest.mark.parametrize("aspect", ["emission", "severity"])
+def test_all_emitted_issues_are_info(aspect: str) -> None:
     """Every diff rule can only emit Severity.INFO issues."""
     rules = diff_rules()
 
     def _collect_issues(ctx: RuleContext) -> list[ValidationIssue]:
+        """Collect diagnostics from all diff rules for one context."""
         return [issue for rule in rules for issue in rule(ctx)]
 
-    # Node label: left only
     ntp = NodeTypeProfile(label="Ghost", count=1)
     issues = _collect_issues(
         _pctx(
             left=ntp, right=None, address="Ghost", extra={"address_type": "node_label"}
         )
     )
-    # Node label: right only
     issues += _collect_issues(
         _pctx(
             left=None, right=ntp, address="Ghost", extra={"address_type": "node_label"}
         )
     )
-    # Rel type: left only (definition)
     issues += _collect_issues(
         _ctx(
             left=_ActedIn,
@@ -1019,22 +1045,21 @@ def test_all_emitted_issues_are_info():
             extra={"address_type": "rel_type"},
         )
     )
-    # Property: left only
     ti = TypeInfo(annotation=str, python_type=str, is_required=True, is_nullable=False)
     issues += _collect_issues(
         _ctx(left=ti, right=None, address="Person.name", extra=_PROP_EXTRA_NODE)
     )
-    # Property type changed (TypeInfo)
     ti2 = TypeInfo(annotation=int, python_type=int, is_required=True, is_nullable=False)
     issues += _collect_issues(
         _ctx(left=ti, right=ti2, address="Person.name", extra=_PROP_EXTRA_NODE)
     )
 
-    assert issues, "Expected at least some issues to be emitted in the INFO check"
-    for issue in issues:
-        assert issue.severity == Severity.INFO, (
-            f"Rule emitted non-INFO issue: {issue.code} ({issue.severity})"
-        )
+    actual = (
+        bool(issues)
+        if aspect == "emission"
+        else all(issue.severity == Severity.INFO for issue in issues)
+    )
+    assert actual
 
 
 # ---------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 """Tests for orthograph.visualization.mermaid."""
 
+import re
 from typing import Any
 
 import pytest
@@ -55,10 +56,7 @@ def test_mermaid_markers_follow_nullability_not_input_defaults(
         relationship_types=[model] if base is RelationshipModel else [],
     )
     diagram = model_to_mermaid(graph)
-    assert (expected in diagram, "value: str?" in diagram) == (
-        True,
-        annotation == str | None,
-    )
+    assert re.findall(r"value: \w+\??", diagram) == [expected]
 
 
 # --- Model definitions for tests ---

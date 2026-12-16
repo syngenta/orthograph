@@ -24,9 +24,8 @@ from orthograph.query.catalogue import QueryCatalogue
 from tests.fixtures.conftest import ActedIn, City, Directed, LivesIn, Movie, Person
 
 
-@pytest.mark.parametrize("method", ["create_query", "merge_query"])
-def test_generated_params_preserve_completed_field_semantics(method: str) -> None:
-    """Typed parameters retain annotations, defaults and unevaluated factories."""
+def _completed_fields_node() -> tuple[type[NodeModel], list[str]]:
+    """Build a defaulted UID node and record actual factory execution."""
     calls: list[str] = []
 
     def make_uid() -> str:
@@ -44,35 +43,52 @@ def test_generated_params_preserve_completed_field_semantics(method: str) -> Non
         generic: list[str] = Field(default_factory=list)
         mixed: str | int
 
+    return Item, calls
+
+
+@pytest.mark.parametrize("method", ["create_query", "merge_query"])
+def test_generated_params_do_not_execute_factories(method: str) -> None:
+    """Creating either typed query leaves default factories unevaluated."""
+    model, calls = _completed_fields_node()
+    definition = GraphDefinition(
+        name="semantics", node_types=[model], relationship_types=[]
+    )
+    getattr(CypherGenerator(definition), method)(model)
+    assert calls == []
+
+
+@pytest.mark.parametrize("method", ["create_query", "merge_query"])
+@pytest.mark.parametrize(
+    "name",
+    ["uid", "nullable_required", "nullable_default", "defaulted", "generic", "mixed"],
+)
+@pytest.mark.parametrize(
+    "aspect", ["annotation", "is_required", "default", "default_factory"]
+)
+def test_generated_params_preserve_completed_field_semantics(
+    method: str, name: str, aspect: str
+) -> None:
+    """Each create/merge parameter retains its individual completed field metadata."""
+    model, _ = _completed_fields_node()
     generator = CypherGenerator(
-        GraphDefinition(name="semantics", node_types=[Item], relationship_types=[])
+        GraphDefinition(name="semantics", node_types=[model], relationship_types=[])
     )
-    query = getattr(generator, method)(Item)
-    assert (
-        [
-            (
-                field.annotation,
-                field.is_required(),
-                field.default,
-                field.default_factory,
-            )
-            for field in query.params_schema.model_fields.values()
-        ],
-        calls,
-    ) == (
-        [
-            (
-                field.annotation,
-                field.is_required(),
-                field.default,
-                field.default_factory,
-            )
-            for _, field in sorted(Item.model_fields.items())
-        ],
-        [],
-    )
+    query = getattr(generator, method)(model)
+    actual: object
+    expected: object
+    if aspect == "is_required":
+        actual = query.params_schema.model_fields[name].is_required()
+        expected = model.model_fields[name].is_required()
+    else:
+        actual = getattr(query.params_schema.model_fields[name], aspect)
+        expected = getattr(model.model_fields[name], aspect)
+    assert actual == expected
 
 
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("nullable_required", None), ("defaulted", 5), ("values", [])],
+)
 @pytest.mark.parametrize(
     ("data", "valid"),
     [
@@ -83,7 +99,7 @@ def test_generated_params_preserve_completed_field_semantics(method: str) -> Non
     ],
 )
 def test_generated_params_validate_independent_field_semantics(
-    data: dict[str, object], valid: bool
+    data: dict[str, object], valid: bool, name: str, expected: object
 ) -> None:
     """Generated models require nullable inputs and enforce defaulted field types."""
 
@@ -98,11 +114,7 @@ def test_generated_params_validate_independent_field_semantics(
     )
     params = generator.create_query(Item).params_schema
     if valid:
-        assert params.model_validate(data).model_dump() == {
-            "nullable_required": None,
-            "defaulted": 5,
-            "values": [],
-        }
+        assert params.model_validate(data).model_dump()[name] == expected
     else:
         with pytest.raises(ValidationError):
             params.model_validate(data)

@@ -18,6 +18,9 @@ from orthograph.graph_definition.property_spec import resolve_type_info
 
 @pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
 @pytest.mark.parametrize(
+    "aspect", ["annotation", "is_required", "is_nullable", "default"]
+)
+@pytest.mark.parametrize(
     ("annotation", "default", "required", "nullable"),
     [
         (str, PydanticUndefined, True, False),
@@ -38,6 +41,7 @@ def test_completed_fields_separate_requiredness_and_nullability(
     default: object,
     required: bool,
     nullable: bool,
+    aspect: str,
 ) -> None:
     """Both model kinds expose independent Pydantic input and stored-value semantics."""
     parent = type(
@@ -50,12 +54,13 @@ def test_completed_fields_separate_requiredness_and_nullability(
         create_model("Item", __base__=parent, value=(annotation, Field(default))),
     )
     info = model.get_property_specs()["value"]
-    assert (info.annotation, info.is_required, info.is_nullable, info.default) == (
-        annotation,
-        required,
-        nullable,
-        default,
-    )
+    expected = {
+        "annotation": annotation,
+        "is_required": required,
+        "is_nullable": nullable,
+        "default": default,
+    }
+    assert getattr(info, aspect) == expected[aspect]
 
 
 def test_introspection_never_executes_factories(
@@ -78,21 +83,24 @@ def test_introspection_never_executes_factories(
         ("inherited", int, int, False),
     ],
 )
+@pytest.mark.parametrize("aspect", ["annotation", "python_type", "is_nullable"])
 def test_completed_fields_preserve_annotations_and_overrides(
     field_semantics_model: tuple[type[NodeModel] | type[RelationshipModel], list[str]],
     name: str,
     annotation: object,
     concrete: type,
     nullable: bool,
+    aspect: str,
 ) -> None:
     """Generic, union, inherited and overridden fields retain their effective types."""
     model, _ = field_semantics_model
     info = model.get_property_specs()[name]
-    assert (info.annotation, info.python_type, info.is_nullable) == (
-        annotation,
-        concrete,
-        nullable,
-    )
+    expected = {
+        "annotation": annotation,
+        "python_type": concrete,
+        "is_nullable": nullable,
+    }
+    assert getattr(info, aspect) == expected[aspect]
 
 
 def test_required_names_follow_input_not_nullability(
@@ -118,8 +126,18 @@ def test_required_nullable_field_rejects_omission(
         model.model_validate(data)
 
 
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("overridden", "ready"),
+        ("factory_value", "generated"),
+        ("nullable_default", None),
+    ],
+)
 def test_real_validation_applies_defaults_and_factories(
     field_semantics_model: tuple[type[NodeModel] | type[RelationshipModel], list[str]],
+    name: str,
+    expected: object,
 ) -> None:
     """Instance validation accepts explicit None and applies non-nullable defaults."""
     model, _ = field_semantics_model
@@ -127,11 +145,7 @@ def test_real_validation_applies_defaults_and_factories(
         {"inherited": 1, "nullable_required": None, "anything": None}
     )
     data = instance.model_dump()
-    assert (data["overridden"], data["factory_value"], data["nullable_default"]) == (
-        "ready",
-        "generated",
-        None,
-    )
+    assert data[name] == expected
 
 
 # --- CardinalitySpec tests ---
@@ -300,44 +314,56 @@ def test_severity_ordering():
 # --- PropertyRequired / resolve_type_info tests ---
 
 
-def test_resolve_type_info_required_str() -> None:
+@pytest.mark.parametrize(
+    ("aspect", "expected"),
+    [("python_type", str), ("is_required", True), ("default", PydanticUndefined)],
+)
+def test_resolve_type_info_required_str(aspect: str, expected: object) -> None:
     """A required string keeps its concrete type and absent default."""
     info = resolve_type_info(FieldInfo(annotation=str))
-    assert info.python_type is str
-    assert info.is_required is True
-    assert info.default is PydanticUndefined
+    assert getattr(info, aspect) is expected
 
 
-def test_resolve_type_info_optional_str() -> None:
+@pytest.mark.parametrize(
+    ("aspect", "expected"), [("python_type", str), ("is_required", False)]
+)
+def test_resolve_type_info_optional_str(aspect: str, expected: object) -> None:
     """A defaulted optional string is not required in input."""
     info = resolve_type_info(FieldInfo(annotation=Optional[str], default=None))
-    assert info.python_type is str
-    assert info.is_required is False
+    assert getattr(info, aspect) is expected
 
 
-def test_resolve_type_info_int() -> None:
+@pytest.mark.parametrize(
+    ("aspect", "expected"), [("python_type", int), ("is_required", True)]
+)
+def test_resolve_type_info_int(aspect: str, expected: object) -> None:
     """A required integer keeps its concrete type."""
     info = resolve_type_info(FieldInfo(annotation=int))
-    assert info.python_type is int
-    assert info.is_required is True
+    assert getattr(info, aspect) is expected
 
 
-def test_resolve_type_info_list_of_str() -> None:
+@pytest.mark.parametrize(
+    ("aspect", "expected"), [("python_type", list), ("is_required", True)]
+)
+def test_resolve_type_info_list_of_str(aspect: str, expected: object) -> None:
     """A required parameterized list resolves to the list comparison type."""
     info = resolve_type_info(FieldInfo(annotation=list[str]))
-    assert info.python_type is list
-    assert info.is_required is True
+    assert getattr(info, aspect) is expected
 
 
-def test_resolve_type_info_optional_int() -> None:
+@pytest.mark.parametrize(
+    ("aspect", "expected"), [("python_type", int), ("is_required", False)]
+)
+def test_resolve_type_info_optional_int(aspect: str, expected: object) -> None:
     """A defaulted optional integer is not required in input."""
     info = resolve_type_info(FieldInfo(annotation=Optional[int], default=None))
-    assert info.python_type is int
-    assert info.is_required is False
+    assert getattr(info, aspect) is expected
 
 
-def test_resolve_type_info_union_none() -> None:
+@pytest.mark.parametrize(
+    ("aspect", "expected"), [("python_type", str), ("is_required", False)]
+)
+def test_resolve_type_info_union_none(aspect: str, expected: object) -> None:
     """Native nullable union syntax preserves defaulted input semantics."""
     info = resolve_type_info(FieldInfo(annotation=str | None, default=None))
-    assert info.python_type is str
-    assert info.is_required is False
+    assert getattr(info, aspect) is expected
