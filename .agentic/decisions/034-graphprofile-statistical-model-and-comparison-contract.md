@@ -181,6 +181,28 @@ the *type* is the contract check; the *count* is not.
 
 - **Always** gather the simple **label↔label** degree summary
   (`BoundedDistribution`) — today's aggregate, retained.
+- **Outgoing population amendment (#39):** for each observed
+  `RelTypeKey(source_label, label, target_label)`, every node carrying the source
+  label contributes one outgoing degree, including zero. Only edges matching
+  that exact triple count; unrelated labels and endpoint shapes do not contribute.
+  Parallel edges count individually and a self-loop counts once outgoing.
+  For equal endpoint labels, target-only nodes are eligible sources too.
+  Degrees `[1, 0]` yield `count=2`, `min=0`, `max=1`, `mean=0.5` and population
+  `variance=0.25` in NetworkX. Shared Cypher starts from all source-label nodes,
+  uses an optional exact-triple match and counts `r`, not the optional target;
+  it measures count/min/max/mean but leaves variance `None` (§2).
+  Relationship instance counts and property statistics remain exact-triple edge
+  measurements, independent of this node population.
+- **Absence is not a degree distribution:** empty graphs and wholly absent
+  relationship shapes receive no synthetic profile, even with a definition.
+  Existing comparison still emits `MISSING_REL_TYPE` for an absent declared
+  optional shape and no cardinality finding without an observed profile.
+  Optionality-aware missing-shape comparison is separately planned in
+  [#71](https://github.com/syngenta/orthograph/issues/71) under umbrella #64,
+  not implemented by #39. For an observed shape, constant source `"1..*"`
+  rejects a zero degree at the exact triple address; `"0..*"` passes that check.
+  Incoming measurements, target-constant enforcement and conditional partitions
+  are outside this amendment.
 - **Deep dive (optional, backend-dependent):** **partitioned** cardinality keyed
   by `label + one-or-more properties`, populated **only** for declared-conditional
   relationship types when a `GraphDefinition` is injected (ADR-030/E41 gating —
@@ -314,6 +336,41 @@ corresponding `*_UNVERIFIABLE` (INFO), never a false verdict (§2).
 ---
 
 ## Cross-references
+
+### #39 profiling and contract audit
+
+- Public `inspect_networkx` regressions cover zero-degree sources, equal endpoint
+  labels and target-only sources, self-loops, parallel edges, and distinct shapes
+  sharing a label. Public `profile_to_definition` regressions check the exact
+  `CARDINALITY_VIOLATION` address, optional lower bounds and preserved absent-shape
+  policy. Edge counts, property presence/type/value statistics and existing
+  conditional partition tests remain independent of the outgoing population.
+- Shared query build/materialization tests check the optional exact-triple match,
+  count/min/max/mean parity against matched NetworkX fixtures, and unavailable
+  database variance. Neo4j and Memgraph inspector fixtures check assembly of the
+  same `[1, 0]` summary without changing relationship instance counts. These are
+  fixture-based checks, not live database execution; live-server parity is not
+  claimed.
+- Reviewed the product requirements, routing table, coding standards,
+  `.opencode/project.json`, `pyproject.toml`, `.pre-commit-config.yaml`,
+  `.readthedocs.yaml`, `docs/source/conf.py` and `CONTRIBUTING.md`. No schema,
+  serialization, dependency, runner, documentation configuration, public signature
+  or contributor-workflow change is required. Notebook QA uses the sanctioned
+  xdist `loadfile` scheduler so cells sharing a notebook stay with one worker.
+- QA import-path correction: the initial baseline passed without a source-path
+  override, but the subsequent gate exercised another checkout's pre-fix behavior
+  and reported 0% worktree-source coverage. With Tech Lead authorization, baseline,
+  focused tests, full gate and guarded push use identical
+  `PytestArgs @('-n','4','--dist','loadfile','-o','pythonpath=src')` to select this
+  worktree's source. The corrected baseline passed all hooks and reported
+  2556 passed, 89 skipped and 3 xpassed. It ran on the already edited tree,
+  including the committed implementation/tests and pending documentation/formatting;
+  it is not evidence of a pristine pre-change baseline. No environment, runner
+  configuration or QA script was changed, and no tests were removed.
+- Review disposition: zero-degree tests and profiling semantics are implemented;
+  absent-shape comparison production policy is preserved. Optionality-aware work
+  remains separately planned in [#71](https://github.com/syngenta/orthograph/issues/71)
+  (umbrella #64), without implementation or closure implied here.
 
 ### #38 documentation, configuration and contributor-guidance audit
 

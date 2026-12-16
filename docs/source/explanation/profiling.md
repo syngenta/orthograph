@@ -76,12 +76,36 @@ endpoint-aware identity model (ADR-037; see also
 
 For each `RelTypeKey` triple the inspector records:
 
-- Per-shape `count` and cardinality statistics, derived from an endpoint-filtered
-  `MATCH (n:Source)-[r:REL]->(m:Target)` pattern scan — never from an
-  unfiltered label aggregate, which would blend distinct shapes.
+- Per-shape `count`, derived from an endpoint-filtered
+  `MATCH (n:Source)-[r:REL]->(m:Target)` scan — never from an unfiltered
+  label aggregate, which would blend distinct shapes.
+- Outgoing cardinality statistics over **every node carrying the source label**,
+  including nodes with no edges matching that exact triple. The shared Cypher
+  query starts with `MATCH (n:Source)`, then uses
+  `OPTIONAL MATCH (n)-[r:REL]->(m:Target)` and `count(r)` per source.
 - Property presence counts and value distributions per shape.
 - Partitioned cardinality breakdowns when conditional cardinality is expected
   (see [Conditional cardinality](conditional-cardinality.md)).
+
+For an observed `Operation:HAS_OUTPUT:Sample` shape with source degrees `[1, 0]`,
+the relationship instance `count` is `1`, while `cardinality_stats` has
+`count=2`, `min=0`, `max=1` and `mean=0.5`. NetworkX also measures population
+`variance=0.25`; the shared database query leaves unmeasured variance as `None`.
+Other endpoint shapes or relationship labels contribute no degree to this shape.
+Parallel edges count individually; a self-loop counts once as an outgoing edge.
+When source and target labels coincide, target-only nodes are eligible sources too.
+Property statistics still describe only the exact shape's edge instances.
+
+Only **observed** relationship shapes receive profiles. An empty graph or a wholly
+absent declared shape produces no synthetic relationship profile or zero-degree
+distribution. With an observed profile, constant source cardinality `"1..*"`
+therefore fails on the zero above (`CARDINALITY_VIOLATION` at the exact triple
+address), while `"0..*"` passes the cardinality check. Without a profile, the
+existing comparison policy reports `MISSING_REL_TYPE`, even for an optional
+declared shape, and emits no cardinality finding. Optionality-aware missing-shape
+comparison is separate planned work in
+[#71](https://github.com/syngenta/orthograph/issues/71) under umbrella #64.
+Incoming statistics and conditional partition semantics are unchanged.
 
 > **APOC correction** — APOC's `apoc.meta.*` aggregates by bare relationship
 > label and underestimates `present_count`. Per-shape counts are always
