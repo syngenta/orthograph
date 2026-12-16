@@ -1,6 +1,6 @@
 """Tests for orthograph.graph_definition -- CardinalitySpec, Cardinality, TypeInfo."""
 
-from typing import Any, Optional, cast
+from typing import Any, Literal, Optional, cast
 
 import pytest
 from pydantic import Field, ValidationError, create_model
@@ -24,6 +24,12 @@ from orthograph.graph_definition.property_spec import resolve_type_info
         (str | None, PydanticUndefined, True, True),
         (str, "ready", False, False),
         (str | None, None, False, True),
+        (Literal["key", None], PydanticUndefined, True, True),
+        (Literal["key", None], "key", False, True),
+        (Literal["key", None] | int, PydanticUndefined, True, True),
+        (int | Literal["key", None], PydanticUndefined, True, True),
+        (Literal["key"], PydanticUndefined, True, False),
+        (list[Literal["key", None]], PydanticUndefined, True, False),
     ],
 )
 def test_completed_fields_separate_requiredness_and_nullability(
@@ -294,38 +300,44 @@ def test_severity_ordering():
 # --- PropertyRequired / resolve_type_info tests ---
 
 
-def test_resolve_type_info_required_str():
+def test_resolve_type_info_required_str() -> None:
+    """A required string keeps its concrete type and absent default."""
     info = resolve_type_info(FieldInfo(annotation=str))
     assert info.python_type is str
     assert info.is_required is True
     assert info.default is PydanticUndefined
 
 
-def test_resolve_type_info_optional_str():
+def test_resolve_type_info_optional_str() -> None:
+    """A defaulted optional string is not required in input."""
     info = resolve_type_info(FieldInfo(annotation=Optional[str], default=None))
     assert info.python_type is str
     assert info.is_required is False
 
 
-def test_resolve_type_info_int():
+def test_resolve_type_info_int() -> None:
+    """A required integer keeps its concrete type."""
     info = resolve_type_info(FieldInfo(annotation=int))
     assert info.python_type is int
     assert info.is_required is True
 
 
-def test_resolve_type_info_list_of_str():
+def test_resolve_type_info_list_of_str() -> None:
+    """A required parameterized list resolves to the list comparison type."""
     info = resolve_type_info(FieldInfo(annotation=list[str]))
     assert info.python_type is list
     assert info.is_required is True
 
 
-def test_resolve_type_info_optional_int():
+def test_resolve_type_info_optional_int() -> None:
+    """A defaulted optional integer is not required in input."""
     info = resolve_type_info(FieldInfo(annotation=Optional[int], default=None))
     assert info.python_type is int
     assert info.is_required is False
 
 
-def test_resolve_type_info_union_none():
+def test_resolve_type_info_union_none() -> None:
+    """Native nullable union syntax preserves defaulted input semantics."""
     info = resolve_type_info(FieldInfo(annotation=str | None, default=None))
     assert info.python_type is str
     assert info.is_required is False

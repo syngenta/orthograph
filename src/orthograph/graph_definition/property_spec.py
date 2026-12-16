@@ -24,16 +24,30 @@ class TypeInfo:
     default_factory: Callable[..., typing.Any] | None = None
 
 
+def _allows_none(annotation: typing.Any) -> bool:
+    """Recognize nullable scalar annotations without inspecting container members."""
+    if annotation is typing.Any or annotation is type(None):
+        return True
+    origin = typing.get_origin(annotation)
+    args = typing.get_args(annotation)
+    if origin is typing.Literal:
+        return any(value is None for value in args)
+    if origin is typing.Annotated:
+        return _allows_none(args[0])
+    if origin is typing.Union or origin is types.UnionType:
+        return any(_allows_none(member) for member in args)
+    return False
+
+
 def resolve_type_info(field: FieldInfo) -> TypeInfo:
     """Resolve a completed field, preserving its annotation and unevaluated defaults."""
     annotation = field.annotation
     origin = typing.get_origin(annotation)
-    nullable = annotation is typing.Any or annotation is type(None)
+    nullable = _allows_none(annotation)
     concrete = annotation
     if origin is typing.Union or origin is types.UnionType:
         args = typing.get_args(annotation)
         non_none_args = [a for a in args if a is not type(None)]
-        nullable = type(None) in args or typing.Any in args
         concrete = non_none_args[0] if non_none_args else type(None)
     python_type = typing.get_origin(concrete) or concrete
     if not isinstance(python_type, type):

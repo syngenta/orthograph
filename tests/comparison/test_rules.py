@@ -17,9 +17,10 @@ C2 tests cover:
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 import pytest
+from pydantic import Field
 
 from orthograph.comparison.rules import (
     CardinalityViolationRule,
@@ -60,6 +61,56 @@ from orthograph.graph_profile.models import (
     PropertyProfile,
     RelationshipTypeProfile,
 )
+
+
+@pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+@pytest.mark.parametrize(
+    "annotation", [Literal["key", None], int | Literal["key", None]]
+)
+@pytest.mark.parametrize("default", [Field(), Field(default="key")])
+@pytest.mark.parametrize(
+    ("rule", "observation"),
+    [
+        (MissingPropertyRule(), None),
+        (
+            PropertyIncompleteRule(),
+            PropertyProfile(name="value", present_count=1, total_count=2),
+        ),
+        (
+            PropertyConstraintPresenceRule(),
+            PropertyProfile(
+                name="value", present_count=1, total_count=1, constraint_required=False
+            ),
+        ),
+    ],
+)
+def test_nullable_literals_do_not_require_stored_presence(
+    base: type[NodeModel] | type[RelationshipModel],
+    annotation: Any,
+    default: Any,
+    rule: Rule,
+    observation: PropertyProfile | None,
+) -> None:
+    """Nullable literal fields impose no stored presence or constraint requirement."""
+    model: Any = type(
+        "LiteralItem",
+        (base,),
+        {
+            "__label__": "Item",
+            "__source_label__": "Item",
+            "__target_label__": "Item",
+            "__annotations__": {"value": annotation},
+            "value": default,
+        },
+    )
+    entity_type = EntityType.NODE if base is NodeModel else EntityType.RELATIONSHIP
+    context = _ctx(
+        address="Item.value",
+        left=model.get_property_specs()["value"],
+        right=observation,
+        extra={"label": "Item", "prop_name": "value", "entity_type": entity_type},
+    )
+    assert list(rule(context)) == []
 
 
 # ---------------------------------------------------------------------------

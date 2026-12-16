@@ -1,12 +1,31 @@
 """Tests for orthograph.graph_definition.node_model -- NodeModel base class."""
 
-from typing import ClassVar, Optional, cast
+from typing import Any, ClassVar, Literal, Optional, cast
 
 import pytest
 from pydantic import Field
 
 from orthograph.graph_definition.exceptions import MissingClassVarError
 from orthograph.graph_definition.models import NodeModel
+
+
+@pytest.mark.parametrize(
+    "annotation", [Literal["key", None], int | Literal["key", None]]
+)
+@pytest.mark.parametrize("default", [Field(), Field(default="key")])
+def test_nullable_literal_uid_rejected(annotation: Any, default: Any) -> None:
+    """Nullable literal UIDs are rejected even with non-null input defaults."""
+    with pytest.raises(MissingClassVarError, match="nullable"):
+        type(
+            "LiteralUid",
+            (NodeModel,),
+            {
+                "__label__": "LiteralUid",
+                "__uid_field__": "uid",
+                "__annotations__": {"uid": annotation},
+                "uid": default,
+            },
+        )
 
 
 def test_uid_validation_without_pydantic_completion_hook(
