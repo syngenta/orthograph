@@ -89,9 +89,18 @@ def test_cardinality_zero_degree_networkx_fixture_parity(
     graph.add_node("m", __label__="Movie")
     for _ in range(edge_count):
         graph.add_edge("p1", "m", __label__="LIKES")
-    observed = inspect_networkx(graph).rel_type_profiles["Person:LIKES:Movie"].cardinality_stats
+    observed = (
+        inspect_networkx(graph)
+        .rel_type_profiles["Person:LIKES:Movie"]
+        .cardinality_stats
+    )
     materialized = _zero_degree_cardinality().materialize(
-        {"sample_size": 2, "min_degree": 0, "max_degree": edge_count, "avg_degree": edge_count / 2}
+        {
+            "sample_size": 2,
+            "min_degree": 0,
+            "max_degree": edge_count,
+            "avg_degree": edge_count / 2,
+        }
     )
     assert getattr(materialized, field) == getattr(observed, field)
 

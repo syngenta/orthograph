@@ -279,14 +279,23 @@ def test_memgraph_zero_degree_cardinality_fixture_assembly() -> None:
     """Memgraph preserves the shared zero-degree summary without inventing variance."""
     driver = _value_scan_driver(
         node_property_rows=[
-            {"nodeType": ":`Person`", "nodeLabels": ["Person"], "mandatory": False,
-             "propertyName": None, "propertyTypes": []}
+            {
+                "nodeType": ":`Person`",
+                "nodeLabels": ["Person"],
+                "mandatory": False,
+                "propertyName": None,
+                "propertyTypes": [],
+            }
         ],
         type_count_rows=[],
         histogram_rows=[],
         rel_property_rows=[
-            {"relType": ":`ACTED_IN`", "mandatory": False,
-             "propertyName": None, "propertyTypes": []}
+            {
+                "relType": ":`ACTED_IN`",
+                "mandatory": False,
+                "propertyName": None,
+                "propertyTypes": [],
+            }
         ],
         entity_count=2,
     )
@@ -297,17 +306,30 @@ def test_memgraph_zero_degree_cardinality_fixture_assembly() -> None:
         if "count(r) AS count" in query:
             return mock_execute_query([{"count": 1}])
         if "AS sample_size" in query:
-            if "MATCH (n:`Person`) OPTIONAL MATCH (n)-[r:`ACTED_IN`]->(m:`Movie`)" not in query:
+            if (
+                "MATCH (n:`Person`) OPTIONAL MATCH (n)-[r:`ACTED_IN`]->(m:`Movie`)"
+                not in query
+            ):
                 raise AssertionError(f"Unexpected cardinality query: {query}")
             return mock_execute_query(
-                [{"sample_size": 2, "min_degree": 0, "max_degree": 1, "avg_degree": 0.5}]
+                [
+                    {
+                        "sample_size": 2,
+                        "min_degree": 0,
+                        "max_degree": 1,
+                        "avg_degree": 0.5,
+                    }
+                ]
             )
         return original(query, **kwargs)
 
     driver.execute_query.side_effect = side_effect
-    relationship = MemgraphInspector().inspect(driver).rel_type_profiles["Person:ACTED_IN:Movie"]
+    relationship = (
+        MemgraphInspector().inspect(driver).rel_type_profiles["Person:ACTED_IN:Movie"]
+    )
     assert (relationship.count, relationship.cardinality_stats) == (
-        1, CardinalityStats(count=2, min=0, max=1, mean=0.5, variance=None)
+        1,
+        CardinalityStats(count=2, min=0, max=1, mean=0.5, variance=None),
     )
 
 

@@ -100,7 +100,13 @@ def test_zero_degree_public_comparison(
             CardinalityStats(count=2, min=0, max=1, mean=0.5, variance=0.25),
         ),
     ],
-    ids=["target-only-sources", "self-loop", "parallel", "other-target-and-label", "other-source"],
+    ids=[
+        "target-only-sources",
+        "self-loop",
+        "parallel",
+        "other-target-and-label",
+        "other-source",
+    ],
 )
 def test_cardinality_exact_triple_population(
     nodes: list[tuple[str, str]],
@@ -115,7 +121,9 @@ def test_cardinality_exact_triple_population(
     for source, target, label in edges:
         graph.add_edge(source, target, __label__=label)
     stats = inspect_networkx(graph).rel_type_profiles[address].cardinality_stats
-    assert stats is not None and stats.model_dump() == pytest.approx(expected.model_dump())
+    assert stats is not None and stats.model_dump() == pytest.approx(
+        expected.model_dump()
+    )
 
 
 def test_zero_degree_preserves_relationship_measurements() -> None:
