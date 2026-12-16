@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from orthograph.definition import validate_data
 from orthograph.diagnostics.result import GraphValidationError
 from orthograph.graph_definition.graph_definition import GraphDefinition
 from orthograph.graph_definition.models import (
@@ -26,6 +27,111 @@ from orthograph.graph_definition.models import (
 )
 from orthograph.graph_definition.validation import GraphValidator
 from tests.graph_definition.conftest import identity_definition
+
+
+@pytest.mark.parametrize("case", ["valid", "missing", "invalid"])
+def test_overloaded_conditional_bounds_and_presence_are_independent(
+    overloaded_definition: GraphDefinition,
+    case: str,
+) -> None:
+    """Shared endpoints isolate partitions, including invalid and missing edges."""
+    for shape in overloaded_definition.relationship_types:
+        shape.__source_cardinality__ = ConditionalCardinality(
+            rules=(
+                ConditionalRule(
+                    source=PropMatch({"kind": "node"}),
+                    target=PropMatch({"kind": "node"}),
+                    spec="1..1" if shape.__target_label__ == "Target" else "2..2",
+                ),
+            ),
+            default="0..*",
+        )
+    nodes = [
+        {"__label__": label, "uid": uid, "kind": "node"}
+        for label, uid in (
+            ("Source", "same"),
+            ("Target", "same"),
+            ("Other", "o1"),
+            ("Other", "o2"),
+        )
+    ]
+    rels: list[dict[str, Any]] = [
+        {
+            "__label__": "LINK",
+            "__source_uid__": "same",
+            "__target_uid__": "same",
+            "weight": "bad" if case == "invalid" else 1,
+        },
+        *[
+            {
+                "__label__": "LINK",
+                "__source_uid__": "same",
+                "__target_uid__": uid,
+                "credit": "lead",
+            }
+            for uid in ("o1", "o2")
+            if case != "missing"
+        ],
+    ]
+    result = validate_data(overloaded_definition, nodes, rels)
+    assert [
+        (
+            issue.code,
+            issue.entity_id,
+            issue.context.get("actual"),
+            issue.context.get("expected_min"),
+        )
+        for issue in result.errors
+    ] == {
+        "valid": [],
+        "missing": [
+            ("CARDINALITY_VIOLATION", "Source:same", 0, 2),
+            ("MISSING_REQUIRED_TYPE", "Source:LINK:Other", None, None),
+        ],
+        "invalid": [
+            ("PROPERTY_VALIDATION_ERROR", "LINK:same->same", None, None),
+            ("CARDINALITY_VIOLATION", "Source:same", 0, 1),
+        ],
+    }[case]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_overloaded_incoming_conditional_counts_share_endpoint_not_partitions(
+    reverse: bool,
+) -> None:
+    """Incoming shapes isolate different floors and equal cross-label UIDs."""
+    shapes = (("Target", "Source", True), ("Other", "Source", True))
+    definition = identity_definition(
+        shapes=tuple(reversed(shapes)) if reverse else shapes
+    )
+    for shape in definition.relationship_types:
+        shape.__target_cardinality__ = ConditionalCardinality(
+            rules=(
+                ConditionalRule(
+                    source=PropMatch({"kind": "node"}),
+                    target=PropMatch({"kind": "node"}),
+                    spec="1..1" if shape.__source_label__ == "Target" else "2..2",
+                ),
+            ),
+            default="0..*",
+        )
+    result = validate_data(
+        definition,
+        [
+            {"__label__": label, "uid": uid, "kind": "node"}
+            for label, uid in (
+                ("Source", "same"),
+                ("Target", "same"),
+                ("Other", "o1"),
+                ("Other", "o2"),
+            )
+        ],
+        [
+            {"__label__": "LINK", "__source_uid__": uid, "__target_uid__": "same"}
+            for uid in ("same", "o1", "o2")
+        ],
+    )
+    assert result.is_valid, result.issues
 
 
 def test_same_label_conditional_incoming_and_outgoing_are_isolated() -> None:
