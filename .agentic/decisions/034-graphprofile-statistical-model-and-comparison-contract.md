@@ -378,6 +378,19 @@ corresponding `*_UNVERIFIABLE` (INFO), never a false verdict (§2).
   cohesive claim. Other tests changed for #39 were checked for independent
   instance/property versus summary bundling; no further split was needed.
   This is a test-only refactor, with no production or feature-policy changes.
+- Confirmed CI compatibility correction: run
+  [49931092616](https://github.com/syngenta/orthograph/actions/runs/49931092616)
+  at `418d356` failed collection on Python 3.11–3.13 because NetworkX's
+  `MultiDiGraph` is not runtime-subscriptable. Only parameterized NetworkX
+  signature annotations are quoted in the inspector and its test helpers;
+  all other runtime annotations remain unchanged, without a future import.
+  Existing module collection and public inspection tests provide the regression
+  seam. Local verification uses the prepared Python 3.14 runner, not 3.11–3.13.
+  The full gate passed with 2562 passed, 89 skipped, 3 xpassed and 97% source
+  coverage (4644/4783 statements). The obsolete gate started at 00:28 and was
+  still blocked in pytest at 06:39; only its verified PID 27072 descendant tree
+  was stopped. Its log and scratch receipt remain preserved. No runner,
+  environment, test selection or coverage change was used to obtain the pass.
 
 ### #38 documentation, configuration and contributor-guidance audit
 

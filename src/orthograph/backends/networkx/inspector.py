@@ -53,7 +53,7 @@ class NetworkxInspector(GraphInspector):
 
     def inspect(
         self,
-        connection: nx.MultiDiGraph[str],
+        connection: "nx.MultiDiGraph[str]",
         *,
         graph_definition: GraphDefinition | None = None,
     ) -> GraphProfile:
@@ -79,7 +79,9 @@ class NetworkxInspector(GraphInspector):
             rel_type_profiles=rel_type_profiles,
         )
 
-    def _inspect_nodes(self, graph: nx.MultiDiGraph[str]) -> dict[str, NodeTypeProfile]:
+    def _inspect_nodes(
+        self, graph: "nx.MultiDiGraph[str]"
+    ) -> dict[str, NodeTypeProfile]:
         """Group nodes by __label__ and compute property profiles."""
         groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
 
@@ -102,7 +104,7 @@ class NetworkxInspector(GraphInspector):
 
     def _inspect_relationships(
         self,
-        graph: nx.MultiDiGraph[str],
+        graph: "nx.MultiDiGraph[str]",
         node_profiles: dict[str, NodeTypeProfile],
         graph_definition: GraphDefinition | None = None,
     ) -> dict[str, RelationshipTypeProfile]:

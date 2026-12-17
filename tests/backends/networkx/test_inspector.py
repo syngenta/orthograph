@@ -25,12 +25,12 @@ from orthograph.graph_profile.models import (
 from orthograph.profile import inspect_networkx
 
 
-def _make_graph() -> nx.MultiDiGraph[str]:
+def _make_graph() -> "nx.MultiDiGraph[str]":
     """Helper to create a fresh empty MultiDiGraph."""
     return nx.MultiDiGraph()
 
 
-def _zero_degree_graph() -> nx.MultiDiGraph[str]:
+def _zero_degree_graph() -> "nx.MultiDiGraph[str]":
     """Build two eligible sources with exact-shape degrees one and zero."""
     graph = _make_graph()
     graph.add_node("op1", __label__="Operation", uid="op1", kind="producer")
