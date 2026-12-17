@@ -50,6 +50,21 @@ def test_cardinality_includes_zero_degree_sources() -> None:
     )
 
 
+def test_incoming_cardinality_includes_isolated_targets() -> None:
+    """An observed shape counts parallel edges and zero-degree target nodes."""
+    graph = _zero_degree_graph()
+    graph.add_node("s2", __label__="Sample")
+    graph.add_edge("op1", "s1", __label__="HAS_OUTPUT")
+    graph.add_node("other", __label__="Other")
+    graph.add_edge("other", "s2", __label__="HAS_OUTPUT")
+    graph.add_edge("op2", "s2", __label__="UNRELATED")
+    assert inspect_networkx(graph).rel_type_profiles[
+        "Operation:HAS_OUTPUT:Sample"
+    ].target_cardinality_stats == CardinalityStats(
+        count=2, min=0, max=2, mean=1, variance=1
+    )
+
+
 @pytest.mark.parametrize(
     ("source_cardinality", "expected_addresses"),
     [("1..*", ["Operation:HAS_OUTPUT:Sample"]), ("0..*", [])],
@@ -124,6 +139,23 @@ def test_cardinality_exact_triple_population(
     stats = inspect_networkx(graph).rel_type_profiles[address].source_cardinality_stats
     assert stats is not None and stats.model_dump() == pytest.approx(
         expected.model_dump()
+    )
+
+
+@pytest.mark.parametrize("self_loop", [False, True])
+def test_incoming_equal_labels_and_parallel_self_loops(self_loop: bool) -> None:
+    """Equal labels include source-only nodes and count each loop once incoming."""
+    graph = _make_graph()
+    for node in ("p1", "p2", "isolated"):
+        graph.add_node(node, __label__="Person")
+    target = "p1" if self_loop else "p2"
+    graph.add_edge("p1", target, __label__="KNOWS")
+    graph.add_edge("p1", target, __label__="KNOWS")
+    stats = inspect_networkx(graph).rel_type_profiles[
+        "Person:KNOWS:Person"
+    ].target_cardinality_stats
+    assert stats is not None and stats.model_dump() == pytest.approx(
+        CardinalityStats(count=3, min=0, max=2, mean=2 / 3, variance=8 / 9).model_dump()
     )
 
 
