@@ -1,7 +1,6 @@
 """Tests for orthograph.backends.memgraph.inspector."""
 
 from typing import Any
-from tests.backends.memgraph.conftest import without_incoming_evidence
 from unittest.mock import MagicMock
 
 import pytest
@@ -25,8 +24,11 @@ from orthograph.graph_profile.models import (
 )
 from tests.backends.conftest import (
     mock_execute_query,
+)
+from tests.backends.conftest import (
     ordered_side_effect_with_counts as _ordered_side_effect_with_counts,
 )
+from tests.backends.memgraph.conftest import without_incoming_evidence
 from tests.fixtures.conftest import ActedIn, Movie, Person
 
 

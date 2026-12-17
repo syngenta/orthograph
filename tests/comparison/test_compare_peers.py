@@ -162,7 +162,10 @@ def test_compare_profiles_rel_type_only_in_left():
     rtp = RelationshipTypeProfile(
         source_cardinality_stats=None,
         target_cardinality_stats=None,
-        rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
+        rel_type="ACTED_IN",
+        count=5,
+        source_label="Person",
+        target_label="Movie",
     )
     left = GraphProfile(
         source="left",
@@ -179,7 +182,10 @@ def test_compare_profiles_rel_type_only_in_right():
     rtp = RelationshipTypeProfile(
         source_cardinality_stats=None,
         target_cardinality_stats=None,
-        rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
+        rel_type="ACTED_IN",
+        count=5,
+        source_label="Person",
+        target_label="Movie",
     )
     left = GraphProfile(source="left")
     right = GraphProfile(

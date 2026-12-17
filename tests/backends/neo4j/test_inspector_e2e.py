@@ -1413,8 +1413,12 @@ def test_two_shapes_cardinality_not_blended(
     profile = Neo4jInspector(strategy=Neo4jInspectionStrategy.CYPHER).inspect(
         neo4j_driver
     )
-    person_stats = profile.rel_type_profiles["Person:KNOWS:Person"].source_cardinality_stats
-    company_stats = profile.rel_type_profiles["Company:KNOWS:Company"].source_cardinality_stats
+    person_stats = profile.rel_type_profiles[
+        "Person:KNOWS:Person"
+    ].source_cardinality_stats
+    company_stats = profile.rel_type_profiles[
+        "Company:KNOWS:Company"
+    ].source_cardinality_stats
     assert person_stats is not None
     # 3 Person nodes counted (including p3 with degree 0 via OPTIONAL MATCH).
     assert person_stats.count == 3

@@ -181,9 +181,11 @@ def test_incoming_equal_labels_and_parallel_self_loops(self_loop: bool) -> None:
     target = "p1" if self_loop else "p2"
     graph.add_edge("p1", target, __label__="KNOWS")
     graph.add_edge("p1", target, __label__="KNOWS")
-    stats = inspect_networkx(graph).rel_type_profiles[
-        "Person:KNOWS:Person"
-    ].target_cardinality_stats
+    stats = (
+        inspect_networkx(graph)
+        .rel_type_profiles["Person:KNOWS:Person"]
+        .target_cardinality_stats
+    )
     assert stats is not None and stats.model_dump() == pytest.approx(
         CardinalityStats(count=3, min=0, max=2, mean=2 / 3, variance=8 / 9).model_dump()
     )

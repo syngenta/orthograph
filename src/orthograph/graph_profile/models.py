@@ -255,10 +255,16 @@ class RelationshipTypeProfile(BaseModel):
     )
     property_profiles: dict[str, PropertyProfile] = Field(default_factory=dict)
     source_cardinality_stats: CardinalityStats | None = Field(
-        description="Outgoing degree over all source-label nodes, including zeros; None when unavailable."
+        description=(
+            "Outgoing degree over all source-label nodes, including zeros; "
+            "None when unavailable."
+        )
     )
     target_cardinality_stats: CardinalityStats | None = Field(
-        description="Incoming degree over all target-label nodes, including zeros; None when unavailable."
+        description=(
+            "Incoming degree over all target-label nodes, including zeros; "
+            "None when unavailable."
+        )
     )
     source_partitioned_cardinality: list[PartitionedCardinalityRow] | None = Field(
         default=None,

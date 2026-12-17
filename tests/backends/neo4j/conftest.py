@@ -14,6 +14,7 @@ from tests.backends.conftest import make_record, mock_execute_query  # noqa: F40
 
 def without_incoming_evidence(effect: Any) -> Any:
     """Keep outgoing-only mock fixtures honest about their unmeasured side."""
+
     def execute(query: str, **kwargs: Any) -> Any:
         if "WITH m, count(r) AS degree" in query:
             return mock_execute_query([])
@@ -53,9 +54,16 @@ def zero_degree_relationship() -> RelationshipTypeProfile:
 
     def side_effect(query: str, **kwargs: Any) -> Any:
         if "WITH m, count(r) AS degree" in query:
-            return mock_execute_query([
-                {"sample_size": 3, "min_degree": 0, "max_degree": 1, "avg_degree": 1 / 3}
-            ])
+            return mock_execute_query(
+                [
+                    {
+                        "sample_size": 3,
+                        "min_degree": 0,
+                        "max_degree": 1,
+                        "avg_degree": 1 / 3,
+                    }
+                ]
+            )
         """Supply independent instance counts and the exact-shape degree summary."""
         if "count(n) AS count" in query:
             return mock_execute_query([{"count": 2}], ["count"])

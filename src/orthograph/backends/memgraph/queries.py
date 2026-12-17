@@ -17,8 +17,8 @@ from orthograph.cypher.bindings import (
 )
 from orthograph.graph_profile.queries.shared import (
     InspectCardinalityQuery,
-    InspectIncomingCardinalityQuery,
     InspectEndpointLabelsQuery,
+    InspectIncomingCardinalityQuery,
     InspectSourcePartitionedCardinalityQuery,
     InspectTargetPartitionedCardinalityQuery,
     coerce_types,

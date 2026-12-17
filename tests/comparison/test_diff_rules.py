@@ -368,7 +368,10 @@ def test_rel_type_only_in_left_fires_profile():
     rtp = RelationshipTypeProfile(
         source_cardinality_stats=None,
         target_cardinality_stats=None,
-        rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
+        rel_type="ACTED_IN",
+        count=5,
+        source_label="Person",
+        target_label="Movie",
     )
     ctx = _pctx(
         left=rtp, right=None, address="ACTED_IN", extra={"address_type": "rel_type"}
@@ -398,7 +401,10 @@ def test_rel_type_only_in_left_noop_when_right_present():
     rtp = RelationshipTypeProfile(
         source_cardinality_stats=None,
         target_cardinality_stats=None,
-        rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
+        rel_type="ACTED_IN",
+        count=5,
+        source_label="Person",
+        target_label="Movie",
     )
     ctx = _pctx(left=rtp, right=rtp, address="ACTED_IN")
     assert list(rule(ctx)) == []
@@ -409,7 +415,10 @@ def test_rel_type_only_in_left_noop_for_property_address():
     rtp = RelationshipTypeProfile(
         source_cardinality_stats=None,
         target_cardinality_stats=None,
-        rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
+        rel_type="ACTED_IN",
+        count=5,
+        source_label="Person",
+        target_label="Movie",
     )
     ctx = _pctx(left=rtp, right=None, address="ACTED_IN.role", extra=_PROP_EXTRA_REL)
     assert list(rule(ctx)) == []
@@ -425,7 +434,10 @@ def test_rel_type_only_in_right_fires_profile():
     rtp = RelationshipTypeProfile(
         source_cardinality_stats=None,
         target_cardinality_stats=None,
-        rel_type="DIRECTED", count=2, source_label="Person", target_label="Movie"
+        rel_type="DIRECTED",
+        count=2,
+        source_label="Person",
+        target_label="Movie",
     )
     ctx = _pctx(
         left=None, right=rtp, address="DIRECTED", extra={"address_type": "rel_type"}
@@ -454,7 +466,10 @@ def test_rel_type_only_in_right_noop_when_left_present():
     rtp = RelationshipTypeProfile(
         source_cardinality_stats=None,
         target_cardinality_stats=None,
-        rel_type="DIRECTED", count=2, source_label="Person", target_label="Movie"
+        rel_type="DIRECTED",
+        count=2,
+        source_label="Person",
+        target_label="Movie",
     )
     ctx = _pctx(left=rtp, right=rtp, address="DIRECTED")
     assert list(rule(ctx)) == []
@@ -679,12 +694,18 @@ def test_endpoints_changed_silent_for_profiles():
     rtp_left = RelationshipTypeProfile(
         source_cardinality_stats=None,
         target_cardinality_stats=None,
-        rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
+        rel_type="ACTED_IN",
+        count=5,
+        source_label="Person",
+        target_label="Movie",
     )
     rtp_right = RelationshipTypeProfile(
         source_cardinality_stats=None,
         target_cardinality_stats=None,
-        rel_type="ACTED_IN", count=3, source_label="Person", target_label="Movie"
+        rel_type="ACTED_IN",
+        count=3,
+        source_label="Person",
+        target_label="Movie",
     )
     ctx = _pctx(
         left=rtp_left,
@@ -748,7 +769,10 @@ def test_endpoints_changed_noop_when_left_absent():
     rtp = RelationshipTypeProfile(
         source_cardinality_stats=None,
         target_cardinality_stats=None,
-        rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
+        rel_type="ACTED_IN",
+        count=5,
+        source_label="Person",
+        target_label="Movie",
     )
     ctx = _pctx(
         left=None,
@@ -764,7 +788,10 @@ def test_endpoints_changed_noop_for_property_address():
     rtp = RelationshipTypeProfile(
         source_cardinality_stats=None,
         target_cardinality_stats=None,
-        rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
+        rel_type="ACTED_IN",
+        count=5,
+        source_label="Person",
+        target_label="Movie",
     )
     ctx = _pctx(
         left=rtp, right=rtp, address="Person:ACTED_IN:Movie.role", extra=_PROP_EXTRA_REL
@@ -829,7 +856,10 @@ def test_cardinality_changed_noop_when_stats_none():
     rtp = RelationshipTypeProfile(
         source_cardinality_stats=None,
         target_cardinality_stats=None,
-        rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
+        rel_type="ACTED_IN",
+        count=5,
+        source_label="Person",
+        target_label="Movie",
     )
     ctx = _pctx(
         left=rtp, right=rtp, address="ACTED_IN", extra={"address_type": "rel_type"}
@@ -1103,7 +1133,10 @@ def test_cardinality_changed_noop_asymmetric_stats_none_left():
     rtp_no_stats = RelationshipTypeProfile(
         source_cardinality_stats=None,
         target_cardinality_stats=None,
-        rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
+        rel_type="ACTED_IN",
+        count=5,
+        source_label="Person",
+        target_label="Movie",
     )
     rtp_with_stats = RelationshipTypeProfile(
         target_cardinality_stats=None,
@@ -1136,7 +1169,10 @@ def test_cardinality_changed_noop_asymmetric_stats_none_right():
     rtp_no_stats = RelationshipTypeProfile(
         source_cardinality_stats=None,
         target_cardinality_stats=None,
-        rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
+        rel_type="ACTED_IN",
+        count=5,
+        source_label="Person",
+        target_label="Movie",
     )
     ctx = _pctx(
         left=rtp_with_stats,
@@ -1227,7 +1263,10 @@ def test_rel_type_rules_noop_for_node_label_address_type():
     rtp = RelationshipTypeProfile(
         source_cardinality_stats=None,
         target_cardinality_stats=None,
-        rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
+        rel_type="ACTED_IN",
+        count=5,
+        source_label="Person",
+        target_label="Movie",
     )
 
     ctx_left_only = _pctx(
@@ -1544,12 +1583,18 @@ def test_count_changed_fires_for_rel_type_when_counts_differ():
     left = RelationshipTypeProfile(
         source_cardinality_stats=None,
         target_cardinality_stats=None,
-        rel_type="ACTED_IN", count=10, source_label="Person", target_label="Movie"
+        rel_type="ACTED_IN",
+        count=10,
+        source_label="Person",
+        target_label="Movie",
     )
     right = RelationshipTypeProfile(
         source_cardinality_stats=None,
         target_cardinality_stats=None,
-        rel_type="ACTED_IN", count=3, source_label="Person", target_label="Movie"
+        rel_type="ACTED_IN",
+        count=3,
+        source_label="Person",
+        target_label="Movie",
     )
     ctx = _pctx(
         left=left, right=right, address="ACTED_IN", extra={"address_type": "rel_type"}

@@ -611,7 +611,10 @@ def test_unexpected_rel_type_does_not_emit_unexpected_node_label(
     profiles["Person:FRIEND_OF:Person"] = RelationshipTypeProfile(
         source_cardinality_stats=None,
         target_cardinality_stats=None,
-        rel_type="FRIEND_OF", count=10, source_label="Person", target_label="Person"
+        rel_type="FRIEND_OF",
+        count=10,
+        source_label="Person",
+        target_label="Person",
     )
     profile = profile.model_copy(update={"rel_type_profiles": profiles})
     result = compare_profile_to_definition(profile, filmography_model)

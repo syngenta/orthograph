@@ -26,9 +26,9 @@ from typing import Any
 
 from orthograph.backends.memgraph.queries import (
     MemgraphCardinalityQuery,
-    MemgraphIncomingCardinalityQuery,
     MemgraphConstraintsQuery,
     MemgraphEndpointLabelsQuery,
+    MemgraphIncomingCardinalityQuery,
     MemgraphNodeCountQuery,
     MemgraphNodePropertiesQuery,
     MemgraphNodeTypeCountsQuery,

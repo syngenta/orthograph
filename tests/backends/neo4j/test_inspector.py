@@ -1,7 +1,6 @@
 """Tests for orthograph.backends.neo4j.inspector."""
 
 from typing import Any
-from tests.backends.neo4j.conftest import without_incoming_evidence
 from unittest.mock import MagicMock
 
 import pytest
@@ -28,6 +27,7 @@ from orthograph.graph_profile.models import (
     RelationshipTypeProfile,
 )
 from tests.backends.conftest import mock_execute_query
+from tests.backends.neo4j.conftest import without_incoming_evidence
 from tests.fixtures.conftest import ActedIn, Movie, Person
 
 

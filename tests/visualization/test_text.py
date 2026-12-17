@@ -153,7 +153,9 @@ def sample_profile() -> GraphProfile:
                 count=12,
                 source_label="Person",
                 target_label="Movie",
-                source_cardinality_stats=CardinalityStats(count=5, min=1, max=4, mean=2.4),
+                source_cardinality_stats=CardinalityStats(
+                    count=5, min=1, max=4, mean=2.4
+                ),
             ),
         },
     )
@@ -821,7 +823,9 @@ def sample_profile_no_partitions() -> GraphProfile:
                 count=3,
                 source_label="Person",
                 target_label="Person",
-                source_cardinality_stats=CardinalityStats(count=3, min=0, max=2, mean=1.0),
+                source_cardinality_stats=CardinalityStats(
+                    count=3, min=0, max=2, mean=1.0
+                ),
             )
         },
     )
