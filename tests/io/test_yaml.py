@@ -93,6 +93,15 @@ def test_enum_yaml_rejects_malformed_descriptors(
         load_yaml_string(yaml.safe_dump({"name": "Enums", "node_types": {"Item": {"properties": {"value": enum_yaml_property}}}}))
 
 
+def test_enum_yaml_rejects_unsupported_native_domains_and_behavior(
+    tmp_path: Path, unsupported_enum: type[Enum], enum_definition_factory: Callable[..., GraphDefinition],
+) -> None:
+    """Nonportable Enum domains and custom behavior cannot be silently approximated."""
+    definition = enum_definition_factory(unsupported_enum)
+    with pytest.raises(ValueError, match="Enum"):
+        save_to_file(definition, tmp_path / "unsupported.yaml")
+
+
 @pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
 def test_yaml_rejects_factories_without_execution(
     tmp_path: Path, base: type[NodeModel] | type[RelationshipModel]

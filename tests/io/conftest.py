@@ -1,6 +1,6 @@
 """Portable Enum definition fixtures."""
 
-from enum import Enum, IntEnum, StrEnum
+from enum import Enum, Flag, IntEnum, IntFlag, StrEnum
 from collections.abc import Callable
 from typing import Any
 
@@ -63,3 +63,32 @@ def enum_yaml_property() -> dict[str, Any]:
         "name": "Status", "kind": "enum", "value_type": "str",
         "members": [{"name": "READY", "value": "ready"}, {"name": "DONE", "value": "done"}],
     }}
+
+
+@pytest.fixture(params=["float", "bool", "mixed", "list", "dict", "flag", "intflag", "method", "missing", "new", "config"])
+def unsupported_enum(request: pytest.FixtureRequest) -> type[Enum]:
+    """Supply Enum domains and behavior that portable persistence cannot represent."""
+    kind = request.param
+    if kind == "new":
+        class Custom(Enum):
+            def __new__(cls, value: str) -> "Custom":
+                obj = object.__new__(cls)
+                obj._value_ = value
+                return obj
+
+            READY = "ready"
+
+        return Custom
+    members = {"float": [("READY", 1.5)], "bool": [("READY", True)],
+               "mixed": [("READY", "ready"), ("DONE", 2)], "list": [("READY", [1])],
+               "dict": [("READY", {"key": 1})]}.get(kind, [("READY", "ready")])
+    if kind in {"flag", "intflag"}:
+        return (Flag if kind == "flag" else IntFlag)("Status", [("READY", 1)])
+    result = Enum("Status", members)
+    if kind == "method":
+        result.describe = lambda self: "custom"
+    elif kind == "missing":
+        result._missing_ = classmethod(lambda cls, value: cls.READY)
+    elif kind == "config":
+        result.model_config = {"strict": True}
+    return result
