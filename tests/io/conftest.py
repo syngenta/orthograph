@@ -54,3 +54,12 @@ def enum_definition(
 ) -> GraphDefinition:
     """Supply a required native Enum property."""
     return enum_definition_factory(portable_enum)
+
+
+@pytest.fixture
+def enum_yaml_property() -> dict[str, Any]:
+    """Supply the explicit portable native Enum schema."""
+    return {"type": "enum", "required": True, "nullable": False, "enum": {
+        "name": "Status", "kind": "enum", "value_type": "str",
+        "members": [{"name": "READY", "value": "ready"}, {"name": "DONE", "value": "done"}],
+    }}

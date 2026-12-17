@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+import yaml
 from pydantic import Field, ValidationError
 from pydantic_core import PydanticUndefined
 
@@ -62,6 +63,34 @@ def test_public_enum_roundtrip_preserves_default_semantics(
         actual = (type(actual), actual)
         expected = (type(default), default)
     assert (actual, info.is_required, info.is_nullable) == (expected, default_kind == "absent", nullable)
+
+
+@pytest.mark.parametrize("descriptor", [
+    None, {}, {"name": "Status"},
+    {"kind": "flag"}, {"kind": "str_enum", "value_type": "int"},
+    {"value_type": "float"}, {"name": 1}, {"name": ""},
+    {"members": []}, {"members": {}}, {"members": [None]},
+    {"members": [{"name": "READY"}]},
+    {"members": [{"name": "READY", "value": True}]},
+    {"members": [{"name": "READY", "value": 1}]},
+    {"members": [{"name": "READY", "value": ["ready"]}]},
+    {"members": [{"name": "READY", "value": "ready"}, {"name": "READY", "value": "done"}]},
+    {"members": [{"name": "_missing_", "value": "ready"}]},
+    {"members": [{"name": "READY", "value": "ready", "extra": 1}]},
+    {"custom": "behavior"},
+])
+def test_enum_yaml_rejects_malformed_descriptors(
+    enum_yaml_property: dict[str, Any], descriptor: Any,
+) -> None:
+    """Invalid Enum descriptors fail explicitly rather than degrading to strings."""
+    if isinstance(descriptor, dict):
+        enum_yaml_property["enum"].update(descriptor)
+        if descriptor == {} or set(descriptor) == {"name"}:
+            enum_yaml_property["enum"] = descriptor
+    else:
+        enum_yaml_property["enum"] = descriptor
+    with pytest.raises(ValueError, match="Enum"):
+        load_yaml_string(yaml.safe_dump({"name": "Enums", "node_types": {"Item": {"properties": {"value": enum_yaml_property}}}}))
 
 
 @pytest.mark.parametrize("base", [NodeModel, RelationshipModel])

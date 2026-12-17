@@ -201,17 +201,47 @@ def _resolve_yaml_type(prop_spec: Any) -> type:
     if isinstance(prop_spec, dict):
         type_str = prop_spec.get("type", "str")
         if type_str == "enum":
-            descriptor = prop_spec["enum"]
-            members = [(member["name"], member["value"]) for member in descriptor["members"]]
-            if descriptor["kind"] == "str_enum":
-                return Enum(descriptor["name"], members, type=str)
-            base = {"enum": Enum, "int_enum": IntEnum, "strenum": StrEnum}[descriptor["kind"]]
-            return base(descriptor["name"], members)
+            return _load_enum(prop_spec.get("enum"))
     elif isinstance(prop_spec, str):
         type_str = prop_spec
     else:
         type_str = "str"
     return _TYPE_MAP.get(type_str, str)
+
+
+def _load_enum(descriptor: Any) -> type[Enum]:
+    """Validate the portable schema before constructing a native functional Enum."""
+    if not isinstance(descriptor, dict) or set(descriptor) != {"name", "kind", "value_type", "members"}:
+        raise ValueError("Enum descriptor needs name, kind, value_type and members")
+    name, kind, value_type = descriptor["name"], descriptor["kind"], descriptor["value_type"]
+    if not isinstance(name, str) or not name:
+        raise ValueError("Enum name must be a nonempty string")
+    if not isinstance(kind, str) or kind not in {"enum", "str_enum", "int_enum", "strenum"}:
+        raise ValueError("Enum kind is not portable")
+    if not isinstance(value_type, str) or value_type not in {"str", "int"}:
+        raise ValueError("Enum value_type must be str or int")
+    if kind in {"str_enum", "strenum"} and value_type != "str" or kind == "int_enum" and value_type != "int":
+        raise ValueError("Enum kind and value_type disagree")
+    entries = descriptor["members"]
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("Enum members must be a nonempty ordered list")
+    members: list[tuple[str, Any]] = []
+    for entry in entries:
+        if not isinstance(entry, dict) or set(entry) != {"name", "value"}:
+            raise ValueError("Enum member needs exactly name and value")
+        key, value = entry["name"], entry["value"]
+        if not isinstance(key, str) or not key or key == "mro" or key.startswith("_") and key.endswith("_"):
+            raise ValueError("Enum member name is invalid")
+        if key in {key for key, _ in members} or type(value) is not _TYPE_MAP[value_type]:
+            raise ValueError("Enum member names must be unique and values homogeneous exact scalars")
+        members.append((key, value))
+    try:
+        if kind == "str_enum":
+            return Enum(name, members, type=str)
+        base = {"enum": Enum, "int_enum": IntEnum, "strenum": StrEnum}[kind]
+        return base(name, members)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Enum descriptor cannot construct a native Enum") from exc
 
 
 def _parse_cardinality(
