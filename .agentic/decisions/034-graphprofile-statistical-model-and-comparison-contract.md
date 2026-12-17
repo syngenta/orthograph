@@ -518,20 +518,34 @@ optional absent-shape policy change is part of #54.
 - Pristine fixed-base gate: all hooks passed; 2601 passed, 89 skipped, 3 xpassed.
 - Current source Python suite through `qa-tdd.ps1`: 2449 passed, 89 skipped,
   3 xpassed. No live backend or UI notebook execution was enabled.
-- Full `qa-gate.ps1` passed all hooks (including Ruff and mypy), then reported
+- Historical full `qa-gate.ps1` passed all hooks (including Ruff and mypy), then reported
   8 notebook-cell failures, 2640 passed, 89 skipped, 3 xpassed; coverage was
   4668/4803 statements (97%). This is failed-gate coverage, not green-gate evidence.
   Notebook kernels produced profiles lacking `source_cardinality_stats` and no
   new directional INFO findings, unlike the source Python suite. Pytest's
   `-o pythonpath=src` did not direct those independent kernels to current source.
   Evidence: `C:/Users/u776341/.local/share/opencode/shell/f2cb94bb09817f13073690b0b9f5f19574c1ba19/sh_28513115d001jmarUwYaot0NAJ.out`.
-- Strict `qa-docs.ps1` likewise failed with 8 warnings from four notebook execution
+- Historical strict `qa-docs.ps1` likewise failed with 8 warnings from four notebook execution
   failures. Evidence and invocation receipt:
   `C:/Users/u776341/AppData/Local/Temp/opencode/qa-docs-e05963c76e5b400a9afb437562b59668/`.
-- No environment investigation, install, persistent configuration or QA-wrapper
-  change was used to bypass the kernel/source mismatch. Permission is required
-  for a source-path override inherited by notebook kernels before rerunning both
-  gates. No full-gate success, push or PR is claimed.
+- Tech Lead approved a temporary process-scoped `PYTHONPATH` containing only
+  `C:/Users/u776341/.local/share/opencode/worktree/f2cb94/jolly-knight/src`,
+  restoring its prior value after each sanctioned QA invocation and guarded push.
+  Source selection resolved the stale-kernel behavior and exposed two genuine
+  example defects: omitted required directional fields in the introductory
+  notebook, and Case C's independent missing required `role` property evidence.
+  Both examples now explicitly reflect the contract without weakening checks.
+- Current full `qa-gate.ps1` against fixed base
+  `e26f0fff654293817043ce14cf6cde545f8f363c` passed all hooks and tests:
+  2648 passed, 89 skipped, 3 xpassed; coverage 4668/4803 statements (97%).
+  Evidence: `C:/Users/u776341/.local/share/opencode/shell/f2cb94bb09817f13073690b0b9f5f19574c1ba19/sh_2851aaa07001aIFlZv8F6I9BGn.out`.
+  Scratch receipt: `.tmp/qa/reaxys/t-a23bc8abebf24ae49f60dbc8ff215512.json`.
+- Current strict `qa-docs.ps1` succeeded with the same source selection.
+  Build log and invocation receipt:
+  `C:/Users/u776341/AppData/Local/Temp/opencode/qa-docs-95bb56e6e1474854bf63f99fa4e48563/`.
+- Historical failures remain preserved, but no longer describe the current gate.
+  No installation, environment discovery, persistent configuration, QA-wrapper
+  edits, test exclusions or live/UI notebook execution were introduced.
 
 ### Trusted intersphinx documentation inputs (#38 follow-up)
 
