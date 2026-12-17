@@ -317,6 +317,15 @@ Load and save graph definitions and query catalogues from/to external YAML
 files. Enables runtime configuration without code changes.
 
 - **[Schema YAML](../../src/orthograph/io/yaml.py)** — bidirectional serialisation of a GraphDefinition (node types, relationship types, properties, cardinality)
+- **Portable native Enum fields** — node/relationship YAML preserves homogeneous
+  exact string/integer `Enum`, str-mixin Enum, `IntEnum` and standard `StrEnum`
+  structure, aliases, requiredness/nullability and scalar/member/null/absent
+  defaults. Scalar defaults remain supplied and unvalidated, even out of domain.
+  Functional reconstruction imports no user classes and promises no original
+  class identity. Unsupported custom behavior, constraints and compound Enum
+  annotations fail explicitly. Native Enum structure also avoids false
+  definition-comparison drift after reconstruction. This narrow promotion does
+  not add general value constraints or a hash/cross-version serialization API.
 - **Cypher Catalogue YAML** — load named parameterised queries with declared parameter types and expected result types *(planned; the runtime `QueryCatalogue` itself is available, see below)*
 
 ### `backends/` + `graph_profile/` + `comparison/` + `diagnostics/` + `cypher/` — Database Profiling, Query Governance, and ORM Integration
@@ -434,7 +443,7 @@ future exploration but must not be built into the library.
 | Historical profile storage, trend analysis, alerting | Monitoring platform concern — not a library concern |
 | OWL / RDF machine-readable import | No concrete use case yet |
 | Schema composition / inheritance | Future — post-pilot |
-| Property value constraints (min/max/regex/enum) | Deferred |
+| General property value constraints (min/max/regex/custom domains) | Deferred; portable native Enum field YAML is supported narrowly as described above, not arbitrary Enum behavior or compound/constraint-bearing Enum fields |
 | CLI tool | Future direction: a CLI that drives validate / profile / diff / report workflows and integrates with CI is desirable (see Aspirational Direction in Further Notes); not part of the current library |
 | Async driver support | Query runner: SUPPORTED (async execution via AsyncExecutor / run_read_async / run_write_async + simple-path `AsyncCypherQueryExecutor` / run_cypher_*_async under caller-owned transactions — ADR-028 / E39 / E62). Async inspection (inspect / validate) remains deferred until a concrete use case. |
 | Scheduling or recurring inspections | Platform concern |

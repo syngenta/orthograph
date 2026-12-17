@@ -1,9 +1,11 @@
 """YAML loading and saving for GraphDefinition definitions."""
 
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
 import yaml
+from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 
 from orthograph.graph_definition.graph_definition import GraphDefinition
@@ -15,7 +17,12 @@ from orthograph.graph_definition.models import (
     PropMatch,
     RelationshipModel,
 )
-from orthograph.graph_definition.property_spec import TypeInfo
+from orthograph.graph_definition.property_spec import (
+    EnumDescriptor,
+    TypeInfo,
+    contains_enum,
+    enum_descriptor,
+)
 
 
 # Map YAML type strings to Python types
@@ -177,7 +184,25 @@ def _property_fields(
                     f"Property {name!r}: required:true cannot have a default"
                 )
         elif "default" in options:
-            defaults[name] = options["default"]
+            default = options["default"]
+            if issubclass(python_type, Enum) and isinstance(default, dict):
+                if set(default) != {"member"} or not isinstance(default["member"], str):
+                    raise ValueError(f"Property {name!r}: invalid Enum member default")
+                try:
+                    default = python_type[default["member"]]
+                except KeyError as exc:
+                    raise ValueError(
+                        f"Property {name!r}: unknown Enum member default"
+                    ) from exc
+            elif (
+                issubclass(python_type, Enum)
+                and default is not None
+                and type(default) not in (str, int, float, bool)
+            ):
+                raise ValueError(
+                    f"Property {name!r}: Enum default must be a scalar or member"
+                )
+            defaults[name] = default
         elif nullable:
             defaults[name] = None
         else:
@@ -191,11 +216,89 @@ def _resolve_yaml_type(prop_spec: Any) -> type:
     """Resolve a YAML property spec to a Python type."""
     if isinstance(prop_spec, dict):
         type_str = prop_spec.get("type", "str")
+        if "enum" in prop_spec or type_str == "enum":
+            if type_str != "enum" or prop_spec.keys() - {
+                "type",
+                "enum",
+                "required",
+                "nullable",
+                "default",
+                "default_factory",
+            }:
+                raise ValueError(
+                    "Enum property requires type: enum and supported field semantics"
+                )
+        if type_str == "enum":
+            return _load_enum(prop_spec.get("enum"))
     elif isinstance(prop_spec, str):
         type_str = prop_spec
+        if type_str == "enum":
+            raise ValueError("Enum property needs an explicit descriptor")
     else:
         type_str = "str"
     return _TYPE_MAP.get(type_str, str)
+
+
+def _load_enum(descriptor: Any) -> type[Enum]:
+    """Validate the portable schema before constructing a native functional Enum."""
+    if not isinstance(descriptor, dict) or set(descriptor) != {
+        "name",
+        "kind",
+        "value_type",
+        "members",
+    }:
+        raise ValueError("Enum descriptor needs name, kind, value_type and members")
+    name, kind, value_type = (
+        descriptor["name"],
+        descriptor["kind"],
+        descriptor["value_type"],
+    )
+    if not isinstance(name, str) or not name:
+        raise ValueError("Enum name must be a nonempty string")
+    if not isinstance(kind, str) or kind not in {
+        "enum",
+        "str_enum",
+        "int_enum",
+        "strenum",
+    }:
+        raise ValueError("Enum kind is not portable")
+    if not isinstance(value_type, str) or value_type not in {"str", "int"}:
+        raise ValueError("Enum value_type must be str or int")
+    if (
+        kind in {"str_enum", "strenum"}
+        and value_type != "str"
+        or kind == "int_enum"
+        and value_type != "int"
+    ):
+        raise ValueError("Enum kind and value_type disagree")
+    entries = descriptor["members"]
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("Enum members must be a nonempty ordered list")
+    members: list[tuple[str, Any]] = []
+    for entry in entries:
+        if not isinstance(entry, dict) or set(entry) != {"name", "value"}:
+            raise ValueError("Enum member needs exactly name and value")
+        key, value = entry["name"], entry["value"]
+        if (
+            not isinstance(key, str)
+            or not key
+            or key == "mro"
+            or key.startswith("_")
+            and key.endswith("_")
+        ):
+            raise ValueError("Enum member name is invalid")
+        if (
+            key in {key for key, _ in members}
+            or type(value) is not _TYPE_MAP[value_type]
+        ):
+            raise ValueError(
+                "Enum member names must be unique and values homogeneous exact scalars"
+            )
+        members.append((key, value))
+    try:
+        return EnumDescriptor(name, kind, value_type, tuple(members)).build()
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Enum descriptor cannot construct a native Enum") from exc
 
 
 def _parse_cardinality(
@@ -260,7 +363,7 @@ def _serialize_model(graph_definition: GraphDefinition) -> dict[str, Any]:
         data["version"] = graph_definition.version
 
     node_types: dict[str, Any] = {}
-    for nt in graph_definition.node_types:
+    for nt in sorted(graph_definition.node_types, key=lambda node: node.__label__):
         node_spec = _serialize_node_type(nt)
         node_types[nt.__label__] = node_spec
     data["node_types"] = node_types
@@ -280,6 +383,7 @@ def _serialize_model(graph_definition: GraphDefinition) -> dict[str, Any]:
 
 def _serialize_node_type(nt: type[NodeModel]) -> dict[str, Any]:
     """Serialize a NodeModel class to a YAML-compatible dict."""
+    _check_enum_model(nt)
     spec: dict[str, Any] = {}
     if nt.__uid_field__:
         spec["uid_field"] = nt.__uid_field__
@@ -294,6 +398,7 @@ def _serialize_rel_type(
     rt: type[RelationshipModel],
 ) -> dict[str, Any]:
     """Serialize a RelationshipModel class to a YAML-compatible dict."""
+    _check_enum_model(rt)
     spec: dict[str, Any] = {
         "source": rt.__source_label__,
         "target": rt.__target_label__,
@@ -312,10 +417,49 @@ def _serialize_rel_type(
     return spec
 
 
+def _check_enum_model(model: type[NodeModel] | type[RelationshipModel]) -> None:
+    """Refuse to drop extra field or model semantics around portable Enum fields."""
+    fields = [
+        field
+        for field in model.model_fields.values()
+        if contains_enum(field.annotation)
+    ]
+    if not fields:
+        return
+    if model.model_config:
+        raise ValueError("Enum model configuration is not portable in YAML")
+    decorators = model.__pydantic_decorators__
+    if any(
+        getattr(decorators, key)
+        for key in (
+            "validators",
+            "field_validators",
+            "root_validators",
+            "field_serializers",
+            "model_serializers",
+            "model_validators",
+            "computed_fields",
+        )
+    ):
+        raise ValueError(
+            "Enum model validators and serializers are not portable in YAML"
+        )
+    for field in fields:
+        plain = FieldInfo(
+            annotation=field.annotation,
+            default=field.default,
+            default_factory=field.default_factory,
+        )
+        if field.asdict() != plain.asdict():
+            raise ValueError(
+                "Enum field constraints or configuration are not portable in YAML"
+            )
+
+
 def _serialize_properties(specs: dict[str, TypeInfo]) -> dict[str, Any]:
     """Emit independent field semantics, including literal None defaults."""
     properties: dict[str, Any] = {}
-    for name, info in specs.items():
+    for name, info in sorted(specs.items()):
         if info.default_factory is not None:
             raise ValueError(
                 f"Property {name!r}: YAML does not support default_factory"
@@ -325,8 +469,34 @@ def _serialize_properties(specs: dict[str, TypeInfo]) -> dict[str, Any]:
             "required": info.is_required,
             "nullable": info.is_nullable,
         }
+        descriptor = enum_descriptor(info.annotation)
+        if descriptor is not None:
+            options["type"] = "enum"
+            options["enum"] = {
+                "name": descriptor.name,
+                "kind": descriptor.kind,
+                "value_type": descriptor.value_type,
+                "members": [
+                    {"name": key, "value": value} for key, value in descriptor.members
+                ],
+            }
         if info.default is not PydanticUndefined:
-            options["default"] = info.default
+            default = info.default
+            if descriptor is not None and isinstance(default, Enum):
+                if type(default) is not info.python_type:
+                    raise ValueError(
+                        f"Property {name!r}: default belongs to another Enum"
+                    )
+                default = {"member": default.name}
+            elif (
+                descriptor is not None
+                and default is not None
+                and type(default) not in (str, int, float, bool)
+            ):
+                raise ValueError(
+                    f"Property {name!r}: Enum default must be a scalar or member"
+                )
+            options["default"] = default
         properties[name] = options
     return properties
 

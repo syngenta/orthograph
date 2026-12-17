@@ -1,12 +1,17 @@
 """Tests for orthograph.io.yaml -- YAML config loading/saving."""
 
+from collections.abc import Callable
+from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, cast
 
 import pytest
-from pydantic import Field, ValidationError
+import yaml
+from pydantic import Field, ValidationError, field_serializer, field_validator
 from pydantic_core import PydanticUndefined
 
+from orthograph.compare import definitions
+from orthograph.definition import load_from_file, save_to_file
 from orthograph.graph_definition.graph_definition import GraphDefinition
 from orthograph.graph_definition.models import (
     CardinalitySpec,
@@ -17,6 +22,397 @@ from orthograph.graph_definition.models import (
     RelationshipModel,
 )
 from orthograph.io.yaml import load_yaml_file, load_yaml_string, save_yaml_file
+
+
+def test_public_enum_roundtrip_preserves_members(
+    tmp_path: Path, enum_definition: GraphDefinition
+) -> None:
+    """Public persistence retains native Enum names, ordered members and aliases."""
+    path = tmp_path / "enums.yaml"
+    save_to_file(enum_definition, path)
+    loaded = load_from_file(path)
+    original = (enum_definition.relationship_types or enum_definition.node_types)[0]
+    restored = (loaded.relationship_types or loaded.node_types)[0]
+    before = cast(type[Enum], original.get_property_specs()["value"].python_type)
+    after = cast(type[Enum], restored.get_property_specs()["value"].python_type)
+    assert (after.__name__, list(after.__members__.items())) == (
+        before.__name__,
+        [(name, after(member.value)) for name, member in before.__members__.items()],
+    )
+
+
+@pytest.mark.parametrize(
+    "default_kind", ["member", "scalar", "outside", "none", "absent"]
+)
+@pytest.mark.parametrize("nullable", [False, True])
+def test_public_enum_roundtrip_preserves_default_semantics(
+    tmp_path: Path,
+    portable_enum: type[Enum],
+    enum_definition_factory: Callable[..., GraphDefinition],
+    default_kind: str,
+    nullable: bool,
+) -> None:
+    """Keep member, scalar, null and absent defaults distinct."""
+    member = portable_enum.__members__["READY"]
+    default = {
+        "member": member,
+        "scalar": member.value,
+        "outside": "outside",
+        "none": None,
+        "absent": PydanticUndefined,
+    }[default_kind]
+    definition = enum_definition_factory(
+        portable_enum | None if nullable else portable_enum, default
+    )
+    path = tmp_path / "default.yaml"
+    save_to_file(definition, path)
+    loaded = load_from_file(path)
+    model = (loaded.relationship_types or loaded.node_types)[0]
+    info = model.get_property_specs()["value"]
+    actual: Any = info.default
+    expected: Any
+    if default_kind == "member":
+        actual = (type(actual) is info.python_type, actual.name, actual.value)
+        expected = (True, member.name, member.value)
+    else:
+        actual = (type(actual), actual)
+        expected = (type(default), default)
+    assert (actual, info.is_required, info.is_nullable) == (
+        expected,
+        default_kind == "absent",
+        nullable,
+    )
+
+
+@pytest.mark.parametrize(
+    "descriptor",
+    [
+        None,
+        {},
+        {"name": "Status"},
+        {"kind": "flag"},
+        {"kind": "str_enum", "value_type": "int"},
+        {"value_type": "float"},
+        {"name": 1},
+        {"name": ""},
+        {"members": []},
+        {"members": {}},
+        {"members": [None]},
+        {"members": [{"name": "READY"}]},
+        {"members": [{"name": "READY", "value": True}]},
+        {"members": [{"name": "READY", "value": 1}]},
+        {"members": [{"name": "READY", "value": ["ready"]}]},
+        {
+            "members": [
+                {"name": "READY", "value": "ready"},
+                {"name": "READY", "value": "done"},
+            ]
+        },
+        {"members": [{"name": "_missing_", "value": "ready"}]},
+        {"members": [{"name": "READY", "value": "ready", "extra": 1}]},
+        {"custom": "behavior"},
+    ],
+)
+def test_enum_yaml_rejects_malformed_descriptors(
+    enum_yaml_property: dict[str, Any],
+    descriptor: Any,
+) -> None:
+    """Invalid Enum descriptors fail explicitly rather than degrading to strings."""
+    if isinstance(descriptor, dict):
+        enum_yaml_property["enum"].update(descriptor)
+        if descriptor == {} or set(descriptor) == {"name"}:
+            enum_yaml_property["enum"] = descriptor
+    else:
+        enum_yaml_property["enum"] = descriptor
+    with pytest.raises(ValueError, match="Enum"):
+        load_yaml_string(
+            yaml.safe_dump(
+                {
+                    "name": "Enums",
+                    "node_types": {
+                        "Item": {"properties": {"value": enum_yaml_property}}
+                    },
+                }
+            )
+        )
+
+
+def test_enum_yaml_rejects_unsupported_native_domains_and_behavior(
+    tmp_path: Path,
+    unsupported_enum: type[Enum],
+    enum_definition_factory: Callable[..., GraphDefinition],
+) -> None:
+    """Nonportable Enum domains and custom behavior cannot be silently approximated."""
+    definition = enum_definition_factory(unsupported_enum)
+    with pytest.raises(ValueError, match="Enum"):
+        save_to_file(definition, tmp_path / "unsupported.yaml")
+
+
+@pytest.mark.parametrize(
+    "shape", ["list", "dict", "tuple", "union", "reverse_union", "annotated"]
+)
+def test_enum_yaml_rejects_unsupported_annotation_shapes(
+    tmp_path: Path,
+    portable_enum: type[Enum],
+    enum_definition_factory: Callable[..., GraphDefinition],
+    shape: str,
+) -> None:
+    """Reject Enum collections, multitype unions and constraints."""
+    enum_type: Any = portable_enum
+    annotation = {
+        "list": list[enum_type],
+        "dict": dict[str, enum_type],
+        "tuple": tuple[enum_type, ...],
+        "union": portable_enum | str,
+        "reverse_union": str | portable_enum,
+        "annotated": Annotated[portable_enum, Field(strict=True)],
+    }[shape]
+    with pytest.raises(ValueError, match="Enum"):
+        save_to_file(enum_definition_factory(annotation), tmp_path / "shape.yaml")
+
+
+@pytest.mark.parametrize(
+    "custom",
+    [
+        "alias",
+        "strict",
+        "validate_default",
+        "schema",
+        "config",
+        "validator",
+        "serializer",
+    ],
+)
+def test_enum_yaml_rejects_nonportable_field_and_model_behavior(
+    tmp_path: Path,
+    portable_enum: type[Enum],
+    enum_definition_factory: Callable[..., GraphDefinition],
+    custom: str,
+) -> None:
+    """Reject extra Pydantic semantics on Enum fields."""
+    namespace: dict[str, Any] = {}
+    field_options: dict[str, dict[str, Any]] = {
+        "alias": {"alias": "status"},
+        "strict": {"strict": True},
+        "validate_default": {"validate_default": True},
+        "schema": {"json_schema_extra": {"custom": 1}},
+    }
+    options = field_options.get(custom, {})
+    if custom == "config":
+        namespace["model_config"] = {"use_enum_values": True}
+    elif custom == "validator":
+
+        @field_validator("value")
+        def validate_value(cls: Any, value: Any) -> Any:
+            """Provide custom model behavior that cannot be exported."""
+            return value
+
+        namespace["validate_value"] = validate_value
+    elif custom == "serializer":
+
+        @field_serializer("value")
+        def serialize_value(self: Any, value: Any) -> Any:
+            """Provide custom model serialization that cannot be exported."""
+            return value.value
+
+        namespace["serialize_value"] = serialize_value
+    with pytest.raises(ValueError, match="Enum"):
+        save_to_file(
+            enum_definition_factory(portable_enum, Field(**options), **namespace),
+            tmp_path / "behavior.yaml",
+        )
+
+
+def test_enum_yaml_is_stable_across_registration_order(
+    tmp_path: Path,
+    portable_enum: type[Enum],
+) -> None:
+    """Registration order does not affect node, relationship or property YAML text."""
+    texts = []
+    for reverse in (False, True):
+        annotations = {"z_value": portable_enum, "a_value": str}
+        if reverse:
+            annotations = dict(reversed(list(annotations.items())))
+        nodes = [
+            type(
+                label,
+                (NodeModel,),
+                {"__label__": label, "__annotations__": annotations},
+            )
+            for label in ("Z", "A")
+        ]
+        rels = [
+            type(
+                label,
+                (RelationshipModel,),
+                {
+                    "__label__": label,
+                    "__source_label__": "A",
+                    "__target_label__": "Z",
+                    "__annotations__": annotations,
+                },
+            )
+            for label in ("Z_LINK", "A_LINK")
+        ]
+        if reverse:
+            nodes.reverse()
+            rels.reverse()
+        path = tmp_path / f"order-{reverse}.yaml"
+        save_to_file(
+            GraphDefinition(name="Enums", node_types=nodes, relationship_types=rels),
+            path,
+        )
+        texts.append(path.read_text(encoding="utf-8"))
+    assert texts[0] == texts[1]
+
+
+def test_public_enum_roundtrip_validation_boundaries(
+    enum_validation_boundary_results: tuple[tuple[Any, ...], tuple[Any, ...], bool],
+) -> None:
+    """Preserve original Pydantic validation outcomes after Enum YAML round-trip."""
+    original, restored, _ = enum_validation_boundary_results
+    assert original == restored
+
+
+def test_public_enum_roundtrip_expected_input_acceptance(
+    enum_validation_boundary_results: tuple[tuple[Any, ...], tuple[Any, ...], bool],
+) -> None:
+    """Restored Enum fields accept exactly the expected input boundary cases."""
+    _, restored, accepted = enum_validation_boundary_results
+    assert (restored[0] != "error") == accepted
+
+
+@pytest.mark.parametrize("default", ["outside", 99, 1.25, True, None])
+def test_public_enum_roundtrip_keeps_unvalidated_scalar_defaults(
+    tmp_path: Path,
+    portable_enum: type[Enum],
+    enum_definition_factory: Callable[..., GraphDefinition],
+    default: Any,
+) -> None:
+    """Omitted input retains scalar defaults, including out-of-domain values."""
+    path = tmp_path / "literal.yaml"
+    save_to_file(enum_definition_factory(portable_enum, default), path)
+    loaded = load_from_file(path)
+    value = getattr(
+        (loaded.relationship_types or loaded.node_types)[0].model_validate({}), "value"
+    )
+    assert (type(value), value) == (type(default), default)
+
+
+def test_public_enum_yaml_text_is_idempotent(
+    tmp_path: Path,
+    enum_definition: GraphDefinition,
+) -> None:
+    """YAML1 to definition to YAML2 keeps identical text in this runtime."""
+    first, second = tmp_path / "first.yaml", tmp_path / "second.yaml"
+    save_to_file(enum_definition, first)
+    save_to_file(load_from_file(first), second)
+    assert first.read_text(encoding="utf-8") == second.read_text(encoding="utf-8")
+
+
+def test_public_enum_roundtrip_has_no_definition_type_drift(
+    tmp_path: Path,
+    enum_definition: GraphDefinition,
+) -> None:
+    """Reconstructed native Enum definitions do not report false property type drift."""
+    path = tmp_path / "comparison.yaml"
+    save_to_file(enum_definition, path)
+    assert definitions(enum_definition, load_from_file(path)).issues == []
+
+
+def test_enum_yaml_rejects_factories_without_execution(
+    tmp_path: Path,
+    portable_enum: type[Enum],
+    enum_definition_factory: Callable[..., GraphDefinition],
+) -> None:
+    """Enum export never evaluates a default factory."""
+    calls: list[str] = []
+
+    def factory() -> Enum:
+        """Record forbidden factory evaluation."""
+        calls.append("called")
+        return portable_enum.__members__["READY"]
+
+    definition = enum_definition_factory(portable_enum, Field(default_factory=factory))
+    with pytest.raises(ValueError, match="default_factory"):
+        save_to_file(definition, tmp_path / "factory.yaml")
+    assert calls == []
+
+
+@pytest.mark.parametrize("default_kind", ["foreign", "list", "dict"])
+def test_enum_yaml_rejects_nonportable_native_defaults(
+    tmp_path: Path,
+    portable_enum: type[Enum],
+    enum_definition_factory: Callable[..., GraphDefinition],
+    default_kind: str,
+) -> None:
+    """Reject foreign members and container defaults."""
+    foreign_type = cast(Callable[..., type[Enum]], Enum)("Other", {"READY": "ready"})
+    foreign = foreign_type["READY"]
+    default = {"foreign": foreign, "list": ["ready"], "dict": {"member": "READY"}}[
+        default_kind
+    ]
+    with pytest.raises(ValueError, match="Enum"):
+        save_to_file(
+            enum_definition_factory(portable_enum, default), tmp_path / "bad.yaml"
+        )
+
+
+def test_enum_yaml_alias_default_resolves_to_native_member(
+    enum_yaml_property: dict[str, Any],
+) -> None:
+    """Explicit alias defaults resolve canonically without validating bare scalars."""
+    enum_yaml_property["enum"]["members"].insert(1, {"name": "ALIAS", "value": "ready"})
+    enum_yaml_property.update(required=False, default={"member": "ALIAS"})
+    loaded = load_yaml_string(
+        yaml.safe_dump(
+            {
+                "name": "Enums",
+                "node_types": {"Item": {"properties": {"value": enum_yaml_property}}},
+            }
+        )
+    )
+    info = loaded.node_types[0].get_property_specs()["value"]
+    assert (type(info.default), info.default.name, info.default.value) == (
+        info.python_type,
+        "READY",
+        "ready",
+    )
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"default": {"member": "MISSING"}, "required": False},
+        {"default": {"member": 1}, "required": False},
+        {"default": {"member": "READY", "extra": 1}, "required": False},
+        {"default": {"value": "ready"}, "required": False},
+        {"default": ["ready"], "required": False},
+        {"enum": None},
+        {"type": "list"},
+        {"type": "str"},
+        {"constraints": {"strict": True}},
+        {"items": "str"},
+        {"default_factory": "builtins.str"},
+    ],
+)
+def test_enum_yaml_rejects_unsupported_property_representations(
+    enum_yaml_property: dict[str, Any],
+    options: dict[str, Any],
+) -> None:
+    """Enum property configuration and defaults cannot be reduced silently."""
+    enum_yaml_property.update(options)
+    with pytest.raises(ValueError):
+        load_yaml_string(
+            yaml.safe_dump(
+                {
+                    "name": "Enums",
+                    "node_types": {
+                        "Item": {"properties": {"value": enum_yaml_property}}
+                    },
+                }
+            )
+        )
 
 
 @pytest.mark.parametrize("base", [NodeModel, RelationshipModel])

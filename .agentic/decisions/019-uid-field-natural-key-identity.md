@@ -183,6 +183,32 @@ GQLAlchemy generated constructor guards omitted required fields before the vendo
 can insert `None`. YAML preserves supported literal defaults but rejects factories
 without evaluating or importing them.
 
+### Decision 6 — Portable native Enum field YAML (#52)
+
+Node and relationship YAML fields may use `type: enum` with an explicit
+`enum: {name, kind, value_type, members}` descriptor. Kinds are `enum`,
+`str_enum`, `int_enum` and standard `strenum`; member declarations are ordered
+`{name, value}` entries, including aliases. Only nonempty homogeneous exact
+string/integer domains and native behavior are portable. Loading reconstructs
+functional Enum classes without importing original classes; class/module identity
+is not promised. Requiredness/nullability and absent defaults remain independent.
+
+Member defaults use `{member: NAME}`. Bare serializable scalar defaults remain
+as supplied, including out-of-domain values; null remains `None`. Serialization
+must not add default validation or normalize scalars to members, which would
+change Pydantic's existing unvalidated-default contract. Factories remain
+unevaluated and rejected. Unsupported descriptors, custom Enum behavior/config,
+Enum collections/multitype unions and additional field/model behavior fail
+explicitly rather than being reduced to a scalar annotation.
+
+Supported Enum structure is shared in `graph_definition/property_spec.py`, not
+owned by IO: definition comparison recognizes reconstructed equivalents while
+still reporting changed kinds, members and nullability and ignoring defaults.
+Saving sorts registration maps/relationship keys without sorting semantically
+ordered member/rule sequences. Text idempotence is limited to the pinned runtime;
+this field contract introduces no hash API or cross-version guarantee. The exact
+schema and limits are documented in `docs/source/reference/index.md`.
+
 ## Consequences
 
 ### Positive

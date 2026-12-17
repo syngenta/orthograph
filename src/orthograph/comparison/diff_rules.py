@@ -64,7 +64,7 @@ from orthograph.graph_definition.models import (
     RelationshipModel,
     representative_spec,
 )
-from orthograph.graph_definition.property_spec import TypeInfo
+from orthograph.graph_definition.property_spec import TypeInfo, enum_descriptor
 from orthograph.graph_profile.models import (
     NodeTypeProfile,
     PartitionedCardinalityRow,
@@ -111,6 +111,17 @@ def _resolved_definition_types(
 ) -> tuple[object, object] | None:
     """Compare declared annotations and nullability, ignoring input defaults."""
     if left.annotation == right.annotation and left.is_nullable == right.is_nullable:
+        return None
+    try:
+        left_enum = enum_descriptor(left.annotation)
+        right_enum = enum_descriptor(right.annotation)
+    except ValueError:
+        return left.annotation, right.annotation
+    if (
+        left_enum is not None
+        and left_enum == right_enum
+        and left.is_nullable == right.is_nullable
+    ):
         return None
     return left.annotation, right.annotation
 

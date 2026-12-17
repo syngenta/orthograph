@@ -54,10 +54,65 @@ explicit `nullable`, legacy `required: false` remains nullable and defaults to
 `None` when no literal default is supplied. Explicit non-required/non-nullable
 fields need a literal default; `required: true` cannot also declare one.
 Saving writes both flags and preserves supported scalar/list/mapping defaults.
-The existing YAML type vocabulary is `str`, `int`, `float`, `bool`, `list`, `dict`;
+The plain YAML type vocabulary is `str`, `int`, `float`, `bool`, `list`, `dict`;
 it does not encode generic arguments or arbitrary Python annotations.
 Factory-backed fields cannot be saved, and any `default_factory` key is rejected
 on load. YAML never executes a factory or imports a callable.
+
+### Native Enum YAML fields
+
+Node and relationship properties can also declare a portable native Enum:
+
+```yaml
+properties:
+  status:
+    type: enum
+    required: false
+    nullable: false
+    enum:
+      name: Status
+      kind: enum
+      value_type: str
+      members:
+        - {name: READY, value: ready}
+        - {name: ALIAS, value: ready}
+        - {name: DONE, value: done}
+    default: {member: READY}
+```
+
+`kind` is `enum` (plain `Enum`), `str_enum` (`str, Enum` mixin), `int_enum`
+(`IntEnum`), or `strenum` (standard `StrEnum`). Plain Enum domains must contain
+homogeneous **exact** `str` or `int` values; mixin kinds must match their scalar
+type. `members` is a nonempty ordered list of unique declaration names. Duplicate
+values declare aliases. Loading uses native functional Enum construction, never
+Python imports. Class name, member order, aliases and scalar types are retained;
+the original Python class/module identity is not.
+
+`default: {member: READY}` reconstructs a member of the loaded class. An alias
+reference resolves to its canonical member. Bare scalar defaults remain scalars,
+even when outside the Enum domain: they are neither validated nor normalized to
+members. `default: null` remains `None`, even on a non-nullable field, matching
+Pydantic's unvalidated-default behavior. An absent default remains absent when
+input is required. The independent `required`/`nullable` rules above still apply.
+Supplied input is validated by the native Pydantic Enum field, retaining that
+kind's coercion behavior and returning members rather than plain scalar values.
+
+Malformed descriptors, unknown member defaults and unsupported Enum shapes fail
+explicitly. Flags/IntFlag, empty, float, bool, mixed and container domains, custom
+Enum methods/hooks/configuration, Enum collections and multitype unions are not
+portable. Extra field constraints/aliases/configuration and custom model
+validators/serializers/configuration around Enum fields are rejected rather than
+silently lost. Use Python declarations for these contracts; YAML does not export
+arbitrary behavior. Factories remain rejected without evaluation.
+
+Saving sorts node labels, relationship keys and property names, but preserves
+ordered Enum member declarations and conditional-cardinality rules. In the
+pinned runtime, saved YAML → definition → saved YAML produces identical text.
+This is not a guarantee for arbitrary authored formatting or across runtime
+versions, and no hash/fingerprint API is provided. Definition comparison uses
+supported Enum structure (name, kind, scalar type, ordered members/aliases) and
+nullability, avoiding drift solely from reconstructed class identity; defaults
+remain ignored and non-Enum comparison behavior is unchanged.
 
 ```{eval-rst}
 .. autosummary::
