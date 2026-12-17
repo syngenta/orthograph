@@ -81,6 +81,14 @@ on load. YAML never executes a factory or imports a callable.
 
 Inspect backends into a vendor-free graph profile.
 
+`RelationshipTypeProfile.source_cardinality_stats` (outgoing source population)
+and `target_cardinality_stats` (incoming target population) are **required nullable**
+`CardinalityStats` fields. Supply both; use `None` only for unavailable evidence.
+Omitted fields and retired `cardinality_stats` payloads are rejected. This is a
+pending breaking release; reprofile old graphs rather than invent incoming values.
+See [profiling and migration](../explanation/profiling.md) and
+[validation limits](../explanation/comparison.md).
+
 ```{eval-rst}
 .. autosummary::
    :toctree: generated

@@ -131,7 +131,8 @@
           "completeness": 1.0
         }
       },
-      "cardinality_stats": {
+      "target_cardinality_stats": null,
+      "source_cardinality_stats": {
         "count": 120,
         "min": 1.0,
         "max": 8.0,
@@ -163,7 +164,8 @@
       "source_label": "Person",
       "target_label": "Movie",
       "property_profiles": {},
-      "cardinality_stats": {
+      "target_cardinality_stats": null,
+      "source_cardinality_stats": {
         "count": 30,
         "min": 1.0,
         "max": 3.0,
@@ -190,7 +192,8 @@
       "source_label": "Person",
       "target_label": "City",
       "property_profiles": {},
-      "cardinality_stats": null,
+      "source_cardinality_stats": null,
+      "target_cardinality_stats": null,
       "source_partitioned_cardinality": null,
       "target_partitioned_cardinality": null
     }

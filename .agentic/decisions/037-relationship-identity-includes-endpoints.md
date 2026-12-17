@@ -36,7 +36,7 @@ inspectors (NetworkX / Neo4j / Memgraph) group edges by bare label and **merge**
 distinct endpoint node-labels into two `set[str]` fields (`source_labels`,
 `target_labels`). A graph containing both `Person-KNOWS->Person` and
 `Company-KNOWS->Company` yields **one** `RelationshipTypeProfile(rel_type="KNOWS")` whose
-endpoint sets are `{Person, Company}` and whose `count`, `cardinality_stats`, and
+endpoint sets are `{Person, Company}` and whose `count`, directional cardinality statistics, and
 `property_profiles` are **blended across two genuinely different relationship shapes**.
 The `Person↔Company` cross-product becomes indistinguishable from `Person↔Person`, and
 aggregate cardinality bound checks then run against blended degree statistics.
@@ -261,7 +261,7 @@ profile/database comparison, whose contract is unchanged here.
 ## Consequences
 
 - **The observed-side blending defect is fixed.** Distinct `(src, rel, tgt)` shapes now
-  produce distinct profiles with un-blended `count` / `cardinality_stats` /
+  produce distinct profiles with un-blended `count` / directional cardinality statistics /
   `property_profiles`; aggregate cardinality checks run against the correct shape.
 - **The declared/observed mirror (ADR-015) is restored** around a *correct* identity:
   both sides key on `RelTypeKey`, both permit same-label/different-endpoint, both reject

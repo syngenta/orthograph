@@ -7,11 +7,14 @@ Parallel to ``shared/filmography.py`` (which holds the *declared* side —
 All profiles use the current ``RelationshipTypeProfile`` API:
 - ``source_label: str`` / ``target_label: str``  (scalar, ADR-037)
 - Relationship-type keys are ``"source:LABEL:target"`` triples.
+- Both directional aggregate fields are required nullable. These manually authored
+  examples retain outgoing values; unavailable incoming evidence is explicit None.
+  They were not reprofiled and do not prove full directional satisfaction.
 
 Public names
 ------------
 FILMOGRAPHY_PROFILE
-    A complete, valid filmography profile that satisfies ``FILMOGRAPHY_MODEL``.
+    A filmography example with no demonstrated validation ERROR.
     Includes constraints, property completeness, cardinality stats with
     histogram, and value distributions.  Use as the "good" baseline.
 

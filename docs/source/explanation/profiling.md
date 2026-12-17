@@ -82,17 +82,20 @@ For each `RelTypeKey` triple the inspector records:
 - Outgoing cardinality statistics over **every node carrying the source label**,
   including nodes with no edges matching that exact triple. The shared Cypher
   query starts with `MATCH (n:Source)`, then uses
-  `OPTIONAL MATCH (n)-[r:REL]->(m:Target)` and `count(r)` per source.
+   `OPTIONAL MATCH (n)-[r:REL]->(m:Target)` and `count(r)` per source.
+- Incoming cardinality statistics over **every node carrying the target label**,
+  including isolated targets. The query anchors on `MATCH (m:Target)` and uses
+  the same directed exact-triple optional match, counting edges per target.
 - Property presence counts and value distributions per shape.
 - Partitioned cardinality breakdowns when conditional cardinality is expected
   (see [Conditional cardinality](conditional-cardinality.md)).
 
 For an observed `Operation:HAS_OUTPUT:Sample` shape with source degrees `[1, 0]`,
-the relationship instance `count` is `1`, while `cardinality_stats` has
+the relationship instance `count` is `1`, while `source_cardinality_stats` has
 `count=2`, `min=0`, `max=1` and `mean=0.5`. NetworkX also measures population
 `variance=0.25`; the shared database query leaves unmeasured variance as `None`.
 Other endpoint shapes or relationship labels contribute no degree to this shape.
-Parallel edges count individually; a self-loop counts once as an outgoing edge.
+Parallel edges count individually; a directed self-loop counts once on each side.
 When source and target labels coincide, target-only nodes are eligible sources too.
 Property statistics still describe only the exact shape's edge instances.
 
@@ -105,7 +108,27 @@ existing comparison policy reports `MISSING_REL_TYPE`, even for an optional
 declared shape, and emits no cardinality finding. Optionality-aware missing-shape
 comparison is separate planned work in
 [#71](https://github.com/syngenta/orthograph/issues/71) under umbrella #64.
-Incoming statistics and conditional partition semantics are unchanged.
+For target degrees `[2, 0]`, `target_cardinality_stats` independently records
+`count=2`, `min=0`, `max=2`, `mean=1`: target `1..1` is violated. Unavailable
+source evidence does not suppress this incoming check. Conditional population
+and declared-but-unobserved partition conventions are unchanged.
+
+### Directional evidence and migration (pending breaking release)
+
+`RelationshipTypeProfile` requires both `source_cardinality_stats` and
+`target_cardinality_stats`, each typed `CardinalityStats | None`. Explicit `None`
+means unavailable evidence, not zero degree or successful validation. Missing
+fields and the retired `cardinality_stats` key are rejected, including JSON loads;
+there is no alias, automatic migration, or legacy compatibility shim.
+
+Reprofile the original graph to obtain trustworthy endpoint populations and
+incoming evidence. Old outgoing snapshots may also omit zero-degree sources:
+renaming a field cannot repair that measurement. The bundled JSON and manually
+authored examples are mechanically migrated only; their retained outgoing values
+are not relabelled as fresh measurements and incoming values remain `null`/`None`.
+They illustrate unavailable evidence, not fully verified directional contracts.
+Unmeasured moments (including variance or mean) remain `None`. A returned
+zero-count distribution is retained; no result rows mean unavailable evidence.
 
 > **APOC correction** — APOC's `apoc.meta.*` aggregates by bare relationship
 > label and underestimates `present_count`. Per-shape counts are always
