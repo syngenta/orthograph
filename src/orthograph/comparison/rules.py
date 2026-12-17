@@ -1064,7 +1064,7 @@ class CardinalityViolationRule:
             observed_min,
             observed_max,
             side,
-            observed_empty=dist is not None and dist.count == 0,
+            evidence=(dist,),
         )
 
     @staticmethod
@@ -1075,10 +1075,11 @@ class CardinalityViolationRule:
         observed_max: int | None,
         side: str,
         *,
-        observed_empty: bool = False,
+        evidence: Iterable[BoundedDistribution | None],
     ) -> Iterable[ValidationIssue]:
+        """Report missing required bounds or any observed empty partition evidence."""
         if (
-            observed_empty
+            any(dist is not None and dist.count == 0 for dist in evidence)
             or (spec.min > 0 and observed_min is None)
             or (spec.max is not None and observed_max is None)
         ):
@@ -1170,7 +1171,14 @@ class CardinalityViolationRule:
                 },
             )
 
-        yield from self._missing_bounds(label, default, total_min, total_max, side)
+        yield from self._missing_bounds(
+            label,
+            default,
+            total_min,
+            total_max,
+            side,
+            evidence=(entry.stats for entry in group),
+        )
 
     @staticmethod
     def _matches_any_rule(

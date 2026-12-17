@@ -992,8 +992,10 @@ def _matched_conditional_issues(
     side: str,
     stats: BoundedDistribution | None,
     spec: CardinalitySpec,
+    *,
+    partitions: list[PartitionedCardinalityRow] | None = None,
 ) -> list[ValidationIssue]:
-    """Compare a matched conditional partition with measured or absent evidence."""
+    """Compare conditional partitions with measured or absent evidence."""
     card = ConditionalCardinality(
         rules=[
             ConditionalRule(
@@ -1026,13 +1028,41 @@ def _matched_conditional_issues(
         target_label="Movie",
         source_cardinality_stats=None,
         target_cardinality_stats=None,
-        **{f"{side}_partitioned_cardinality": rows},
+        **{
+            f"{side}_partitioned_cardinality": rows
+            if partitions is None
+            else partitions
+        },
     )
     return list(
         CardinalityViolationRule()(
             _ctx(address="Person:ACTED_IN:Movie", left=Matched, right=profile)
         )
     )
+
+
+@pytest.mark.parametrize("side", ["source", "target"])
+def test_conditional_unmatched_empty_evidence_is_unverifiable(side: str) -> None:
+    """An unmatched empty partition reports drift and unverifiable default bounds."""
+    issues = _matched_conditional_issues(
+        side,
+        None,
+        CardinalitySpec(min=0),
+        partitions=[
+            PartitionedCardinalityRow(
+                key=PartitionKey(source={"kind": "other"}, target={"kind": "other"}),
+                stats=BoundedDistribution(count=0),
+            )
+        ],
+    )
+    assert [
+        (i.code, i.severity, i.entity_id)
+        for i in issues
+        if i.context.get("side") == side
+    ] == [
+        ("CARDINALITY_UNMATCHED_KIND", Severity.INFO, "Person:ACTED_IN:Movie"),
+        ("CARDINALITY_UNVERIFIABLE", Severity.INFO, "Person:ACTED_IN:Movie"),
+    ]
 
 
 @pytest.mark.parametrize("side", ["source", "target"])
