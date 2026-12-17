@@ -5,6 +5,7 @@ import pytest
 
 from orthograph.backends.networkx.inspector import NetworkxInspector
 from orthograph.compare import profile_to_definition
+from orthograph.diagnostics.result import ValidationResult
 from orthograph.graph_definition.graph_definition import GraphDefinition
 from orthograph.graph_definition.models import (
     CardinalitySpec,
@@ -65,8 +66,8 @@ def test_incoming_cardinality_includes_isolated_targets() -> None:
     )
 
 
-def test_incoming_zero_and_two_violate_one_through_public_comparison() -> None:
-    """Public comparison rejects incoming degrees zero and two against exactly one."""
+def _incoming_zero_and_two_comparison() -> ValidationResult:
+    """Compare incoming degrees zero and two against an exactly-one declaration."""
 
     class Operation(NodeModel):
         __label__ = "Operation"
@@ -87,13 +88,27 @@ def test_incoming_zero_and_two_violate_one_through_public_comparison() -> None:
     definition = GraphDefinition(
         name="Incoming", node_types=[Operation, Sample], relationship_types=[HasOutput]
     )
-    result = profile_to_definition(inspect_networkx(graph), definition)
+    return profile_to_definition(inspect_networkx(graph), definition)
+
+
+def test_incoming_zero_and_two_violate_one_through_public_comparison() -> None:
+    """Public comparison diagnoses incoming degrees zero and two at the exact shape."""
+    result = _incoming_zero_and_two_comparison()
     violations = [i for i in result.issues if i.code == "CARDINALITY_VIOLATION"]
-    assert len(violations) == 1
-    assert violations[0].entity_id == "Operation:HAS_OUTPUT:Sample"
-    assert violations[0].context["side"] == "target"
-    assert violations[0].context["observed_min"] == 0
-    assert violations[0].context["observed_max"] == 2
+    assert [
+        (
+            i.entity_id,
+            i.context["side"],
+            i.context["observed_min"],
+            i.context["observed_max"],
+        )
+        for i in violations
+    ] == [("Operation:HAS_OUTPUT:Sample", "target", 0, 2)]
+
+
+def test_incoming_degree_breach_makes_public_comparison_invalid() -> None:
+    """An incoming exactly-one breach invalidates the public comparison result."""
+    result = _incoming_zero_and_two_comparison()
     assert not result.is_valid
 
 

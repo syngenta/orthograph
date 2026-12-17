@@ -1066,6 +1066,31 @@ def test_conditional_unmatched_empty_evidence_is_unverifiable(side: str) -> None
 
 
 @pytest.mark.parametrize("side", ["source", "target"])
+@pytest.mark.parametrize("counts", [(0,), (0, 0), (0, 1), (1, 0), (1, 1)])
+def test_conditional_unmatched_group_preserves_each_empty_count(
+    side: str, counts: tuple[int, ...]
+) -> None:
+    """Any empty member remains unverifiable even with known group degree bounds."""
+    partitions = [
+        PartitionedCardinalityRow(
+            key=PartitionKey(
+                source={"kind": "other" if side == "source" else str(index)},
+                target={"kind": "other" if side == "target" else str(index)},
+            ),
+            stats=BoundedDistribution(count=count, min=count, max=count),
+        )
+        for index, count in enumerate(counts)
+    ]
+    issues = _matched_conditional_issues(
+        side, None, CardinalitySpec(min=0), partitions=partitions
+    )
+    assert [i.code for i in issues if i.context.get("side") == side] == [
+        "CARDINALITY_UNMATCHED_KIND",
+        *(["CARDINALITY_UNVERIFIABLE"] if 0 in counts else []),
+    ]
+
+
+@pytest.mark.parametrize("side", ["source", "target"])
 def test_conditional_observed_empty_evidence_is_unverifiable(side: str) -> None:
     """An observed empty partition cannot verify even an unrestricted bound."""
     issues = _matched_conditional_issues(
@@ -1555,6 +1580,8 @@ def test_distinct_count_rule_emits_zero_issues_without_declared_constraint():
 def test_case_b_extension_via_injection():
     """End-to-end recipe demonstration: Case-B extension via rules injection.
 
+    Also report the two explicitly unavailable directional aggregates.
+
     This test shows how to add a comparable rule in production:
 
         Step 1 (already done): PropertyProfile.distinct_count field exists.
@@ -1706,7 +1733,6 @@ def test_case_b_extension_via_injection():
     assert len(unverifiable) == 1
     assert unverifiable[0].entity_id == "Person.name"
 
-    # Also report the two explicitly unavailable directional aggregates.
     assert len(result.issues) == 5, (
         f"Expected exactly 5 issues total; got {len(result.issues)}: "
         + str([(i.code, i.entity_id) for i in result.issues])
