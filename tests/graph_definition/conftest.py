@@ -74,6 +74,71 @@ class IdentityOther(IdentitySource):
     __label__ = "Other"
 
 
+@pytest.fixture(params=[False, True], ids=["declared", "reversed"])
+def overloaded_definition(request: pytest.FixtureRequest) -> GraphDefinition:
+    """Supply required same-label shapes with disjoint fields and different bounds."""
+
+    class TargetLink(RelationshipModel):
+        __label__ = "LINK"
+        __source_label__ = "Source"
+        __target_label__ = "Target"
+        __optional__ = False
+        __source_cardinality__ = "0..1"
+        weight: int
+
+    class OtherLink(RelationshipModel):
+        __label__ = "LINK"
+        __source_label__ = "Source"
+        __target_label__ = "Other"
+        __optional__ = False
+        __source_cardinality__ = "0..2"
+        credit: str
+
+    shapes: list[type[RelationshipModel]] = [TargetLink, OtherLink]
+    return GraphDefinition(
+        name="Overloaded",
+        node_types=[IdentitySource, IdentityTarget, IdentityOther],
+        relationship_types=list(reversed(shapes)) if request.param else shapes,
+    )
+
+
+@pytest.fixture()
+def overloaded_nodes() -> list[dict[str, Any]]:
+    """Supply a shared source and unambiguous targets for both LINK shapes."""
+    return [
+        {"__label__": label, "uid": uid, "kind": "node"}
+        for label, uid in (
+            ("Source", "s"),
+            ("Target", "t"),
+            ("Other", "o1"),
+            ("Other", "o2"),
+        )
+    ]
+
+
+@pytest.fixture()
+def overloaded_conditional_nodes() -> list[dict[str, Any]]:
+    """Supply four nodes with equal cross-label UIDs for conditional LINK counts."""
+    return [
+        {"__label__": label, "uid": uid, "kind": "node"}
+        for label, uid in (
+            ("Source", "same"),
+            ("Target", "same"),
+            ("Other", "o1"),
+            ("Other", "o2"),
+        )
+    ]
+
+
+@pytest.fixture()
+def overloaded_collision_nodes() -> list[dict[str, Any]]:
+    """Supply distinct endpoint labels sharing the same raw UID for LINK ambiguity."""
+    return [
+        {"__label__": label, "uid": "same", "kind": "node"}
+        for label in ("Source", "Target", "Other")
+    ]
+
+
 def identity_definition(
     shapes: tuple[tuple[str, str, bool], ...] = (("Source", "Target", True),),
     source_cardinality: str | CardinalitySpec | ConditionalCardinality = "0..*",

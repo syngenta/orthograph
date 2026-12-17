@@ -130,6 +130,128 @@ isolated by node identity and relationship shape, with incoming, outgoing and
 undirected counts kept separate. Conditional counts preserve the absolute
 source/target discriminator convention and check missing declared partitions at 0.
 
+### Same-label shapes and ambiguity remediation
+
+Different endpoint signatures validate independently, including their properties
+and bounds. For example, `Source:LINK:Target` may require `weight: int` and allow
+one outgoing edge, while `Source:LINK:Other` requires `credit: str` and allows two.
+A shared Source node can have one Target edge and two Other edges without blending
+their degrees. Neither declaration order nor a `weight`/`credit` property chooses
+the shape: the supplied nodes and raw UID references must resolve it first.
+
+Here is a self-contained example of those two shapes:
+
+```python
+from orthograph.definition import (
+    GraphDefinition, NodeModel, RelationshipModel, validate_data,
+)
+
+class Source(NodeModel):
+    __label__ = "Source"
+    __uid_field__ = "uid"
+    uid: str
+
+class Target(Source):
+    __label__ = "Target"
+
+class Other(Source):
+    __label__ = "Other"
+
+class TargetLink(RelationshipModel):
+    __label__ = "LINK"
+    __source_label__ = "Source"
+    __target_label__ = "Target"
+    __optional__ = False
+    __source_cardinality__ = "0..1"
+    weight: int
+
+class OtherLink(RelationshipModel):
+    __label__ = "LINK"
+    __source_label__ = "Source"
+    __target_label__ = "Other"
+    __optional__ = False
+    __source_cardinality__ = "0..2"
+    credit: str
+
+contract = GraphDefinition(
+    name="Overloaded", node_types=[Source, Target, Other],
+    relationship_types=[TargetLink, OtherLink],
+)
+batch_nodes = [
+    {"__label__": label, "uid": uid}
+    for label, uid in (
+        ("Source", "s"), ("Source", "idle"), ("Target", "t"),
+        ("Other", "o1"), ("Other", "o2"),
+    )
+]
+batch_rels = [
+    {"__label__": "LINK", "__source_uid__": "s", "__target_uid__": "t",
+     "weight": 1},
+    {"__label__": "LINK", "__source_uid__": "s", "__target_uid__": "o1",
+     "credit": "lead"},
+    {"__label__": "LINK", "__source_uid__": "s", "__target_uid__": "o2",
+     "credit": "lead"},
+]
+assert validate_data(contract, batch_nodes, batch_rels).is_valid
+
+missing = validate_data(contract, batch_nodes, batch_rels[:1])
+assert [(e.code, e.entity_id) for e in missing.errors] == [
+    ("MISSING_REQUIRED_TYPE", "Source:LINK:Other"),
+]
+
+collision = batch_nodes + [{"__label__": "Other", "uid": "t"}]
+ambiguous = validate_data(contract, collision, batch_rels[:1])
+issue = next(e for e in ambiguous.errors if e.code == "AMBIGUOUS_REFERENCE")
+assert issue.context["shapes"] == ["Source:LINK:Other", "Source:LINK:Target"]
+```
+
+The first batch resolves each edge uniquely and permits the `idle` Source node
+under the zero-minimum bounds. The last batch makes `s -> t` ambiguous because
+both Target and Other have UID `t`. The `weight` field does not pick Target; neither
+required shape is established by that ambiguous record. Removing an accidental
+collision or correcting the reference can restore unique resolution; merely
+reordering declarations cannot.
+
+`AMBIGUOUS_REFERENCE` includes sorted candidate `shapes` and, for complete endpoint
+pairs, sorted `candidates` describing the label/type/value identities. Its `reason`
+and `remediation` distinguish:
+
+- `quarantined_identity`: correct repeated node identities in the supplied batch;
+  `DUPLICATE_NODE_IDENTITY` gives the affected input positions.
+- `multiple_endpoint_pairs`: correct UID references or narrow the declared endpoint
+  shapes so exactly one pair remains possible. Properties cannot disambiguate.
+- `nodes_required` in relationship-only validation: supply endpoint nodes to
+  `validate_data` so the overloaded label can be resolved.
+
+For example, a UID shared by Target and Other may make both LINK signatures
+possible. Reordering records or supplying only one shape's properties cannot fix
+that ambiguity. There is currently no explicit endpoint-label reference contract;
+an additive design is deferred to [#68](https://github.com/syngenta/orthograph/issues/68).
+That interface change must audit documentation, tutorials, tests and fixtures.
+
+### Required relationship presence is batch-local
+
+For an overloaded label, each shape with `__optional__ = False` must be observed
+independently. `MISSING_REQUIRED_TYPE` identifies the missing full signature, such
+as `Source:LINK:Other`, even if a `Source:LINK:Target` record was supplied. This means
+**not observed in the supplied validation batch**, not absent from a database or
+from every other batch. It is a type-presence check, not a requirement that every
+Source node participate; per-node participation is governed by cardinality.
+
+A uniquely resolved relationship establishes its shape's presence even when its
+properties fail. It still contributes **no degree or conditional partition**.
+Ambiguous, dangling, wrong-type, invalid-UID and endpoint-less records establish no
+overloaded shape presence. For a label with one declared shape, legacy raw-envelope
+presence is retained: supplying that label establishes presence even if the record
+is otherwise invalid. Required node-label presence is unchanged.
+
+All counts and missing-partition checks describe the supplied batch. Splitting a
+batch can change degrees, required-shape observations and cardinality verdicts;
+it is not a generally safe ambiguity remedy. Validation does not accumulate across
+batches or assert cross-batch completeness. A future completeness/partial-batch
+contract is deferred to [#69](https://github.com/syngenta/orthograph/issues/69).
+Its behavior change must likewise audit documentation, tutorials, tests and fixtures.
+
 ### Compatibility
 
 Existing unique string UIDs and the record format remain supported. Batches that

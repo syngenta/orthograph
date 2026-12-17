@@ -116,6 +116,37 @@ coexist in the same definition. Direction is compared as an attribute delta
 (`ENDPOINTS_CHANGED` with a `directed-flag` sub-code) in definition-to-definition
 and profile-to-profile comparisons.
 
+## In-memory validation uses the declared signature
+
+UID-only relationship records retain `__source_uid__` and `__target_uid__`; no new
+endpoint metadata is added. Supplied nodes use raw `(label, exact runtime type,
+value)` identity. Declared shapes and these nodes must determine one endpoint pair
+before relationship properties are checked. Same-label shapes can have disjoint
+property contracts and different cardinalities, independent of declaration order.
+Properties never select a shape. Reversed undirected records normalize to the
+declared absolute endpoint order, with equivalent orientations forming one pair.
+
+Ambiguous references report deterministic candidate signatures and endpoint pairs
+with remediation. Quarantined duplicate identities remain distinct from multiple
+compatible endpoint pairs in diagnostic context; both retain `AMBIGUOUS_REFERENCE`,
+with duplicates also diagnosed as `DUPLICATE_NODE_IDENTITY`. Correct duplicate data,
+UID references or the declared shapes rather than choosing a first match.
+
+Required overloaded relationships are also checked by signature. One observed
+shape cannot satisfy a required sibling with the same label. A uniquely resolved
+property-invalid record establishes presence, but only property-valid resolved
+edges contribute degree or conditional partition counts. Ambiguous/unresolved
+records establish no overloaded shape presence. Single-shape labels retain their
+raw-envelope presence compatibility.
+
+Here, “missing” means **not observed in the supplied validation batch**. Required
+type presence is not per-node participation, global absence or cross-batch
+completeness. Cardinality and missing conditional partitions remain batch-local;
+splitting data changes the counts and is not a universally safe ambiguity fix.
+Explicit references ([#68](https://github.com/syngenta/orthograph/issues/68)) and
+partial-batch/completeness semantics ([#69](https://github.com/syngenta/orthograph/issues/69))
+are separate deferred contracts, not implicit features of endpoint-aware identity.
+
 ---
 
 ## Implementation locations

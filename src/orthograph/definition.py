@@ -210,6 +210,14 @@ def validate_data(
     shapes and supplied nodes must determine exactly one endpoint pair (including
     reversed undirected records); no first-match selection or label metadata is
     added. Only property-valid, fully resolved edges count toward cardinality.
+    Relationship properties never choose among same-label shapes. Ambiguity
+    diagnostics name candidate signatures and remediation; correct duplicate
+    identities or UID references rather than relying on declaration order.
+    Required overloaded shapes must each be observed in this supplied batch:
+    uniquely resolved property-invalid edges establish presence but not counts;
+    ambiguous/unresolved edges establish neither. Single-shape labels retain
+    raw-envelope presence compatibility. Presence is not a per-node requirement
+    or evidence of absence/completeness outside the supplied batch.
     Omitting relationships still checks zero degrees and missing partitions;
     it does not disable cardinality validation.
 
