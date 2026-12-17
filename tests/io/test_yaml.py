@@ -374,6 +374,66 @@ def test_public_enum_roundtrip_has_no_definition_type_drift(
     assert definitions(enum_definition, load_from_file(path)).issues == []
 
 
+def test_enum_yaml_rejects_factories_without_execution(
+    tmp_path: Path,
+    portable_enum: type[Enum],
+    enum_definition_factory: Callable[..., GraphDefinition],
+) -> None:
+    """Enum export never evaluates a default factory."""
+    calls: list[str] = []
+
+    def factory() -> Enum:
+        """Record forbidden factory evaluation."""
+        calls.append("called")
+        return portable_enum.__members__["READY"]
+
+    definition = enum_definition_factory(portable_enum, Field(default_factory=factory))
+    with pytest.raises(ValueError, match="default_factory"):
+        save_to_file(definition, tmp_path / "factory.yaml")
+    assert calls == []
+
+
+@pytest.mark.parametrize("default_kind", ["foreign", "list", "dict"])
+def test_enum_yaml_rejects_nonportable_native_defaults(
+    tmp_path: Path,
+    portable_enum: type[Enum],
+    enum_definition_factory: Callable[..., GraphDefinition],
+    default_kind: str,
+) -> None:
+    """Reject foreign members and container defaults."""
+    foreign_type = cast(Callable[..., type[Enum]], Enum)("Other", {"READY": "ready"})
+    foreign = foreign_type["READY"]
+    default = {"foreign": foreign, "list": ["ready"], "dict": {"member": "READY"}}[
+        default_kind
+    ]
+    with pytest.raises(ValueError, match="Enum"):
+        save_to_file(
+            enum_definition_factory(portable_enum, default), tmp_path / "bad.yaml"
+        )
+
+
+def test_enum_yaml_alias_default_resolves_to_native_member(
+    enum_yaml_property: dict[str, Any],
+) -> None:
+    """Explicit alias defaults resolve canonically without validating bare scalars."""
+    enum_yaml_property["enum"]["members"].insert(1, {"name": "ALIAS", "value": "ready"})
+    enum_yaml_property.update(required=False, default={"member": "ALIAS"})
+    loaded = load_yaml_string(
+        yaml.safe_dump(
+            {
+                "name": "Enums",
+                "node_types": {"Item": {"properties": {"value": enum_yaml_property}}},
+            }
+        )
+    )
+    info = loaded.node_types[0].get_property_specs()["value"]
+    assert (type(info.default), info.default.name, info.default.value) == (
+        info.python_type,
+        "READY",
+        "ready",
+    )
+
+
 @pytest.mark.parametrize(
     "options",
     [

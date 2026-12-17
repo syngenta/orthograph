@@ -1,5 +1,6 @@
 """Tests for orthograph.graph_definition -- CardinalitySpec, Cardinality, TypeInfo."""
 
+from enum import Enum, IntEnum, StrEnum
 from typing import Any, Literal, Optional, cast
 
 import pytest
@@ -14,6 +15,51 @@ from orthograph.graph_definition.models import (
     RelationshipModel,
 )
 from orthograph.graph_definition.property_spec import resolve_type_info
+
+
+@pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+@pytest.mark.parametrize("kind", [Enum, IntEnum, StrEnum])
+@pytest.mark.parametrize("nullable", [False, True])
+@pytest.mark.parametrize("default_kind", ["absent", "member", "scalar", "none"])
+def test_enum_metadata_preserves_completed_field_contract(
+    base: type[NodeModel] | type[RelationshipModel],
+    kind: Any,
+    nullable: bool,
+    default_kind: str,
+) -> None:
+    """Enum metadata retains exact annotation, defaults and independent input flags."""
+    members = (
+        [("READY", 1), ("ALIAS", 1)]
+        if kind is IntEnum
+        else [("READY", "ready"), ("ALIAS", "ready")]
+    )
+    enum_type = kind("Status", members)
+    annotation = enum_type | None if nullable else enum_type
+    default = {
+        "absent": PydanticUndefined,
+        "member": enum_type.ALIAS,
+        "scalar": "outside",
+        "none": None,
+    }[default_kind]
+    model: Any = type(
+        "Item",
+        (base,),
+        {
+            "__label__": "Item",
+            "__source_label__": "Item",
+            "__target_label__": "Item",
+            "__annotations__": {"value": annotation},
+            "value": default,
+        },
+    )
+    info = model.get_property_specs()["value"]
+    assert (
+        info.annotation,
+        info.python_type,
+        info.default,
+        info.is_required,
+        info.is_nullable,
+    ) == (annotation, enum_type, default, default_kind == "absent", nullable)
 
 
 @pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
