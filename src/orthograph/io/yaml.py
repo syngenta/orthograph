@@ -307,7 +307,7 @@ def _serialize_model(graph_definition: GraphDefinition) -> dict[str, Any]:
         data["version"] = graph_definition.version
 
     node_types: dict[str, Any] = {}
-    for nt in graph_definition.node_types:
+    for nt in sorted(graph_definition.node_types, key=lambda node: node.__label__):
         node_spec = _serialize_node_type(nt)
         node_types[nt.__label__] = node_spec
     data["node_types"] = node_types
@@ -383,7 +383,7 @@ def _check_enum_model(model: type[NodeModel] | type[RelationshipModel]) -> None:
 def _serialize_properties(specs: dict[str, TypeInfo]) -> dict[str, Any]:
     """Emit independent field semantics, including literal None defaults."""
     properties: dict[str, Any] = {}
-    for name, info in specs.items():
+    for name, info in sorted(specs.items()):
         if info.default_factory is not None:
             raise ValueError(
                 f"Property {name!r}: YAML does not support default_factory"

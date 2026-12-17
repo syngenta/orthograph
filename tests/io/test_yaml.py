@@ -142,6 +142,26 @@ def test_enum_yaml_rejects_nonportable_field_and_model_behavior(
         save_to_file(enum_definition_factory(portable_enum, Field(**options), **namespace), tmp_path / "behavior.yaml")
 
 
+def test_enum_yaml_is_stable_across_registration_order(
+    tmp_path: Path, portable_enum: type[Enum],
+) -> None:
+    """Registration order does not affect node, relationship or property YAML text."""
+    texts = []
+    for reverse in (False, True):
+        annotations = {"z_value": portable_enum, "a_value": str}
+        if reverse:
+            annotations = dict(reversed(list(annotations.items())))
+        nodes = [type(label, (NodeModel,), {"__label__": label, "__annotations__": annotations}) for label in ("Z", "A")]
+        rels = [type(label, (RelationshipModel,), {"__label__": label, "__source_label__": "A", "__target_label__": "Z", "__annotations__": annotations}) for label in ("Z_LINK", "A_LINK")]
+        if reverse:
+            nodes.reverse()
+            rels.reverse()
+        path = tmp_path / f"order-{reverse}.yaml"
+        save_to_file(GraphDefinition(name="Enums", node_types=nodes, relationship_types=rels), path)
+        texts.append(path.read_text(encoding="utf-8"))
+    assert texts[0] == texts[1]
+
+
 @pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
 def test_yaml_rejects_factories_without_execution(
     tmp_path: Path, base: type[NodeModel] | type[RelationshipModel]
