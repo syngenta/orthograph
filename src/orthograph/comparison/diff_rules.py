@@ -117,7 +117,11 @@ def _resolved_definition_types(
         right_enum = enum_descriptor(right.annotation)
     except ValueError:
         return left.annotation, right.annotation
-    if left_enum is not None and left_enum == right_enum and left.is_nullable == right.is_nullable:
+    if (
+        left_enum is not None
+        and left_enum == right_enum
+        and left.is_nullable == right.is_nullable
+    ):
         return None
     return left.annotation, right.annotation
 

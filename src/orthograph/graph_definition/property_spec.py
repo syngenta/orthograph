@@ -22,7 +22,8 @@ class EnumDescriptor:
     def build(self) -> type[Enum]:
         """Reconstruct a native functional Enum without importing user classes."""
         if self.kind == "str_enum":
-            return Enum(self.name, self.members, type=str)
+            factory = typing.cast(typing.Callable[..., type[Enum]], Enum)
+            return factory(self.name, self.members, type=str)
         base = {"enum": Enum, "int_enum": IntEnum, "strenum": StrEnum}[self.kind]
         return base(self.name, self.members)
 
@@ -36,7 +37,9 @@ def enum_descriptor(annotation: typing.Any) -> EnumDescriptor | None:
             annotation = non_null[0]
     if not isinstance(annotation, type) or not issubclass(annotation, Enum):
         if contains_enum(annotation):
-            raise ValueError("Enum collections, constraints and multitype unions are not portable")
+            raise ValueError(
+                "Enum collections, constraints and multitype unions are not portable"
+            )
         return None
     kind = "enum"
     if issubclass(annotation, StrEnum):
@@ -45,7 +48,9 @@ def enum_descriptor(annotation: typing.Any) -> EnumDescriptor | None:
         kind = "int_enum"
     elif issubclass(annotation, str):
         kind = "str_enum"
-    members = tuple((name, member.value) for name, member in annotation.__members__.items())
+    members = tuple(
+        (name, member.value) for name, member in annotation.__members__.items()
+    )
     value_types = {type(value) for _, value in members}
     if value_types not in ({str}, {int}):
         raise ValueError("Enum domain must be nonempty homogeneous exact str or int")
@@ -54,14 +59,24 @@ def enum_descriptor(annotation: typing.Any) -> EnumDescriptor | None:
     native = descriptor.build()
     if annotation.__bases__ != native.__bases__:
         raise ValueError("Enum bases or kind are not portable native behavior")
-    ignored = {"__module__", "__doc__", "__qualname__", "__firstlineno__", "__static_attributes__"}
+    ignored = {
+        "__module__",
+        "__doc__",
+        "__qualname__",
+        "__firstlineno__",
+        "__static_attributes__",
+    }
     if annotation.__dict__.keys() - native.__dict__.keys() - ignored:
         raise ValueError("Enum custom methods or configuration are not portable")
     for key, value in annotation.__dict__.items():
         expected = native.__dict__.get(key)
         if isinstance(value, (classmethod, staticmethod)):
             value = value.__func__
-            expected = expected.__func__ if isinstance(expected, (classmethod, staticmethod)) else expected
+            expected = (
+                expected.__func__
+                if isinstance(expected, (classmethod, staticmethod))
+                else expected
+            )
         if (callable(value) or isinstance(value, property)) and value is not expected:
             raise ValueError(f"Enum custom behavior {key!r} is not portable")
     return descriptor
@@ -71,7 +86,8 @@ def contains_enum(annotation: typing.Any) -> bool:
     """Recognize Enum-bearing annotations without reducing their structure."""
     return (
         isinstance(annotation, Enum)
-        or isinstance(annotation, type) and issubclass(annotation, Enum)
+        or isinstance(annotation, type)
+        and issubclass(annotation, Enum)
         or any(contains_enum(arg) for arg in typing.get_args(annotation))
     )
 
