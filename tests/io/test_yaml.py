@@ -3,11 +3,11 @@
 from pathlib import Path
 from enum import Enum
 from collections.abc import Callable
-from typing import Any
+from typing import Annotated, Any
 
 import pytest
 import yaml
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, field_serializer, field_validator
 from pydantic_core import PydanticUndefined
 
 from orthograph.definition import load_from_file, save_to_file
@@ -100,6 +100,46 @@ def test_enum_yaml_rejects_unsupported_native_domains_and_behavior(
     definition = enum_definition_factory(unsupported_enum)
     with pytest.raises(ValueError, match="Enum"):
         save_to_file(definition, tmp_path / "unsupported.yaml")
+
+
+@pytest.mark.parametrize("shape", ["list", "dict", "tuple", "union", "reverse_union", "annotated"])
+def test_enum_yaml_rejects_unsupported_annotation_shapes(
+    tmp_path: Path, portable_enum: type[Enum], enum_definition_factory: Callable[..., GraphDefinition], shape: str,
+) -> None:
+    """Enum collections, multitype unions and constraints cannot lose their semantics."""
+    annotation = {"list": list[portable_enum], "dict": dict[str, portable_enum],
+                  "tuple": tuple[portable_enum, ...], "union": portable_enum | str,
+                  "reverse_union": str | portable_enum,
+                  "annotated": Annotated[portable_enum, Field(strict=True)]}[shape]
+    with pytest.raises(ValueError, match="Enum"):
+        save_to_file(enum_definition_factory(annotation), tmp_path / "shape.yaml")
+
+
+@pytest.mark.parametrize("custom", ["alias", "strict", "validate_default", "schema", "config", "validator", "serializer"])
+def test_enum_yaml_rejects_nonportable_field_and_model_behavior(
+    tmp_path: Path, portable_enum: type[Enum], enum_definition_factory: Callable[..., GraphDefinition], custom: str,
+) -> None:
+    """Enum fields reject extra Pydantic semantics rather than silently dropping them."""
+    namespace: dict[str, Any] = {}
+    options = {"alias": {"alias": "status"}, "strict": {"strict": True},
+               "validate_default": {"validate_default": True}, "schema": {"json_schema_extra": {"custom": 1}}}.get(custom, {})
+    if custom == "config":
+        namespace["model_config"] = {"use_enum_values": True}
+    elif custom == "validator":
+        @field_validator("value")
+        @classmethod
+        def validate_value(cls: Any, value: Any) -> Any:
+            """Provide custom model behavior that cannot be exported."""
+            return value
+        namespace["validate_value"] = validate_value
+    elif custom == "serializer":
+        @field_serializer("value")
+        def serialize_value(self: Any, value: Any) -> Any:
+            """Provide custom model serialization that cannot be exported."""
+            return value.value
+        namespace["serialize_value"] = serialize_value
+    with pytest.raises(ValueError, match="Enum"):
+        save_to_file(enum_definition_factory(portable_enum, Field(**options), **namespace), tmp_path / "behavior.yaml")
 
 
 @pytest.mark.parametrize("base", [NodeModel, RelationshipModel])

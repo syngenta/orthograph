@@ -35,6 +35,8 @@ def enum_descriptor(annotation: typing.Any) -> EnumDescriptor | None:
         if len(non_null) == 1:
             annotation = non_null[0]
     if not isinstance(annotation, type) or not issubclass(annotation, Enum):
+        if contains_enum(annotation):
+            raise ValueError("Enum collections, constraints and multitype unions are not portable")
         return None
     kind = "enum"
     if issubclass(annotation, StrEnum):
@@ -63,6 +65,15 @@ def enum_descriptor(annotation: typing.Any) -> EnumDescriptor | None:
         if (callable(value) or isinstance(value, property)) and value is not expected:
             raise ValueError(f"Enum custom behavior {key!r} is not portable")
     return descriptor
+
+
+def contains_enum(annotation: typing.Any) -> bool:
+    """Recognize Enum-bearing annotations without reducing their structure."""
+    return (
+        isinstance(annotation, Enum)
+        or isinstance(annotation, type) and issubclass(annotation, Enum)
+        or any(contains_enum(arg) for arg in typing.get_args(annotation))
+    )
 
 
 @dataclass(frozen=True)

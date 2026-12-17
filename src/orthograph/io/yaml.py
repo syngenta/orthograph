@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 
 from orthograph.graph_definition.graph_definition import GraphDefinition
@@ -16,7 +17,7 @@ from orthograph.graph_definition.models import (
     PropMatch,
     RelationshipModel,
 )
-from orthograph.graph_definition.property_spec import TypeInfo, enum_descriptor
+from orthograph.graph_definition.property_spec import TypeInfo, contains_enum, enum_descriptor
 
 
 # Map YAML type strings to Python types
@@ -326,6 +327,7 @@ def _serialize_model(graph_definition: GraphDefinition) -> dict[str, Any]:
 
 def _serialize_node_type(nt: type[NodeModel]) -> dict[str, Any]:
     """Serialize a NodeModel class to a YAML-compatible dict."""
+    _check_enum_model(nt)
     spec: dict[str, Any] = {}
     if nt.__uid_field__:
         spec["uid_field"] = nt.__uid_field__
@@ -340,6 +342,7 @@ def _serialize_rel_type(
     rt: type[RelationshipModel],
 ) -> dict[str, Any]:
     """Serialize a RelationshipModel class to a YAML-compatible dict."""
+    _check_enum_model(rt)
     spec: dict[str, Any] = {
         "source": rt.__source_label__,
         "target": rt.__target_label__,
@@ -356,6 +359,25 @@ def _serialize_rel_type(
         spec["properties"] = props
 
     return spec
+
+
+def _check_enum_model(model: type[NodeModel] | type[RelationshipModel]) -> None:
+    """Refuse to drop extra field or model semantics around portable Enum fields."""
+    fields = [field for field in model.model_fields.values() if contains_enum(field.annotation)]
+    if not fields:
+        return
+    if model.model_config:
+        raise ValueError("Enum model configuration is not portable in YAML")
+    decorators = model.__pydantic_decorators__
+    if any(getattr(decorators, key) for key in (
+        "validators", "field_validators", "root_validators", "field_serializers",
+        "model_serializers", "model_validators", "computed_fields",
+    )):
+        raise ValueError("Enum model validators and serializers are not portable in YAML")
+    for field in fields:
+        plain = FieldInfo(annotation=field.annotation, default=field.default, default_factory=field.default_factory)
+        if field.asdict() != plain.asdict():
+            raise ValueError("Enum field constraints or configuration are not portable in YAML")
 
 
 def _serialize_properties(specs: dict[str, TypeInfo]) -> dict[str, Any]:
