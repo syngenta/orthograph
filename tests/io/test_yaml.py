@@ -1,6 +1,8 @@
 """Tests for orthograph.io.yaml -- YAML config loading/saving."""
 
 from pathlib import Path
+from enum import Enum
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -34,6 +36,32 @@ def test_public_enum_roundtrip_preserves_members(
     assert (after.__name__, list(after.__members__.items())) == (
         before.__name__, [(name, after(member.value)) for name, member in before.__members__.items()]
     )
+
+
+@pytest.mark.parametrize("default_kind", ["member", "scalar", "outside", "none", "absent"])
+@pytest.mark.parametrize("nullable", [False, True])
+def test_public_enum_roundtrip_preserves_default_semantics(
+    tmp_path: Path, portable_enum: type[Enum], enum_definition_factory: Callable[..., GraphDefinition],
+    default_kind: str, nullable: bool,
+) -> None:
+    """Member defaults stay members while scalars, null and absent defaults stay literal."""
+    member = portable_enum.__members__["READY"]
+    default = {"member": member, "scalar": member.value, "outside": "outside",
+               "none": None, "absent": PydanticUndefined}[default_kind]
+    definition = enum_definition_factory(portable_enum | None if nullable else portable_enum, default)
+    path = tmp_path / "default.yaml"
+    save_to_file(definition, path)
+    loaded = load_from_file(path)
+    model = (loaded.relationship_types or loaded.node_types)[0]
+    info = model.get_property_specs()["value"]
+    actual = info.default
+    if default_kind == "member":
+        actual = (type(actual) is info.python_type, actual.name, actual.value)
+        expected = (True, member.name, member.value)
+    else:
+        actual = (type(actual), actual)
+        expected = (type(default), default)
+    assert (actual, info.is_required, info.is_nullable) == (expected, default_kind == "absent", nullable)
 
 
 @pytest.mark.parametrize("base", [NodeModel, RelationshipModel])

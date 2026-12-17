@@ -1,9 +1,11 @@
 """Portable Enum definition fixtures."""
 
 from enum import Enum, IntEnum, StrEnum
+from collections.abc import Callable
 from typing import Any
 
 import pytest
+from pydantic_core import PydanticUndefined
 
 from orthograph.definition import GraphDefinition, NodeModel, RelationshipModel
 
@@ -22,20 +24,33 @@ def portable_enum(request: pytest.FixtureRequest) -> type[Enum]:
 
 
 @pytest.fixture(params=[NodeModel, RelationshipModel])
-def enum_definition(
-    request: pytest.FixtureRequest, portable_enum: type[Enum]
-) -> GraphDefinition:
-    """Declare an Enum property through either public entity base."""
+def enum_definition_factory(
+    request: pytest.FixtureRequest,
+) -> Callable[..., GraphDefinition]:
+    """Build an Enum field contract for either entity kind."""
     base = request.param
-    entity: Any = type("Item", (base,), {
-        "__label__": "Item", "__source_label__": "Endpoint",
-        "__target_label__": "Endpoint", "__annotations__": {"value": portable_enum},
-    })
 
     class Endpoint(NodeModel):
         __label__ = "Endpoint"
 
-    return GraphDefinition(
-        name="Enums", node_types=[entity] if base is NodeModel else [Endpoint],
-        relationship_types=[entity] if base is RelationshipModel else [],
-    )
+    def build(annotation: Any, default: Any = PydanticUndefined, **namespace: Any) -> GraphDefinition:
+        """Preserve the supplied annotation and unevaluated default."""
+        entity: Any = type("Item", (base,), {
+            "__label__": "Item", "__source_label__": "Endpoint",
+            "__target_label__": "Endpoint", "__annotations__": {"value": annotation},
+            "value": default, **namespace,
+        })
+        return GraphDefinition(
+            name="Enums", node_types=[entity] if base is NodeModel else [Endpoint],
+            relationship_types=[entity] if base is RelationshipModel else [],
+        )
+
+    return build
+
+
+@pytest.fixture
+def enum_definition(
+    enum_definition_factory: Callable[..., GraphDefinition], portable_enum: type[Enum]
+) -> GraphDefinition:
+    """Supply a required native Enum property."""
+    return enum_definition_factory(portable_enum)

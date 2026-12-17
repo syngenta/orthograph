@@ -178,7 +178,15 @@ def _property_fields(
                     f"Property {name!r}: required:true cannot have a default"
                 )
         elif "default" in options:
-            defaults[name] = options["default"]
+            default = options["default"]
+            if issubclass(python_type, Enum) and isinstance(default, dict):
+                if set(default) != {"member"} or not isinstance(default["member"], str):
+                    raise ValueError(f"Property {name!r}: invalid Enum member default")
+                try:
+                    default = python_type[default["member"]]
+                except KeyError as exc:
+                    raise ValueError(f"Property {name!r}: unknown Enum member default") from exc
+            defaults[name] = default
         elif nullable:
             defaults[name] = None
         else:
@@ -343,7 +351,12 @@ def _serialize_properties(specs: dict[str, TypeInfo]) -> dict[str, Any]:
                 "members": [{"name": key, "value": value} for key, value in descriptor.members],
             }
         if info.default is not PydanticUndefined:
-            options["default"] = info.default
+            default = info.default
+            if descriptor is not None and isinstance(default, Enum):
+                if type(default) is not info.python_type:
+                    raise ValueError(f"Property {name!r}: default belongs to another Enum")
+                default = {"member": default.name}
+            options["default"] = default
         properties[name] = options
     return properties
 
