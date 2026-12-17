@@ -1861,12 +1861,11 @@ def test_cardinality_violation_rule_conditional_no_cardinality_violation():
     assert "CARDINALITY_VIOLATION" not in codes
 
 
-def test_cardinality_violation_rule_constant_unchanged_regression():
-    """Scope: CardinalityViolationRule still emits CARDINALITY_VIOLATION for a
-    constant-spec declared cardinality (regression guard)."""
+def test_cardinality_violation_rule_constant_unchanged_regression() -> None:
+    """A constant source breach remains a violation when target bounds are satisfied."""
     rule = CardinalityViolationRule()
     rtp = RelationshipTypeProfile(
-        target_cardinality_stats=None,
+        target_cardinality_stats=CardinalityStats(count=1, min=2, max=2, mean=2.0),
         rel_type="ACTED_IN",
         count=2,
         source_label="Person",
@@ -1875,9 +1874,7 @@ def test_cardinality_violation_rule_constant_unchanged_regression():
     )
     ctx = _ctx(address="Person:ACTED_IN:Movie", left=_ActedIn, right=rtp)
     issues = list(rule(ctx))
-    assert len(issues) == 2
-    assert issues[1].code == "CARDINALITY_UNVERIFIABLE"
-    assert issues[0].code == "CARDINALITY_VIOLATION"
+    assert [issue.code for issue in issues] == ["CARDINALITY_VIOLATION"]
 
 
 # ===========================================================================
