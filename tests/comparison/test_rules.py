@@ -988,6 +988,66 @@ def test_endpoint_mismatch_reclassifies_to_presence_findings():
 # ---------------------------------------------------------------------------
 
 
+def _matched_conditional_issues(
+    side: str,
+    stats: BoundedDistribution | None,
+    spec: CardinalitySpec,
+) -> list[ValidationIssue]:
+    """Compare a matched conditional partition with measured or absent evidence."""
+    card = ConditionalCardinality(
+        rules=[
+            ConditionalRule(
+                source=PropMatch(conditions={"kind": "actor"}),
+                target=PropMatch(conditions={"kind": "actor"}),
+                spec=spec,
+            )
+        ],
+        default=CardinalitySpec(min=0),
+    )
+
+    class Matched(_ActedIn):
+        __source_cardinality__ = card if side == "source" else CardinalitySpec(min=0)
+        __target_cardinality__ = card if side == "target" else CardinalitySpec(min=0)
+
+    rows = (
+        []
+        if stats is None
+        else [
+            PartitionedCardinalityRow(
+                key=PartitionKey(source={"kind": "actor"}, target={"kind": "actor"}),
+                stats=stats,
+            )
+        ]
+    )
+    profile = RelationshipTypeProfile(
+        rel_type="ACTED_IN",
+        count=1,
+        source_label="Person",
+        target_label="Movie",
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
+        **{f"{side}_partitioned_cardinality": rows},
+    )
+    return list(
+        CardinalityViolationRule()(
+            _ctx(address="Person:ACTED_IN:Movie", left=Matched, right=profile)
+        )
+    )
+
+
+@pytest.mark.parametrize("side", ["source", "target"])
+def test_conditional_observed_empty_evidence_is_unverifiable(side: str) -> None:
+    """An observed empty partition cannot verify even an unrestricted bound."""
+    issues = _matched_conditional_issues(
+        side, BoundedDistribution(count=0), CardinalitySpec(min=0)
+    )
+    assert [
+        (i.code, i.severity, i.entity_id)
+        for i in issues
+        if i.context.get("side") == side
+    ] == [("CARDINALITY_UNVERIFIABLE", Severity.INFO, "Person:ACTED_IN:Movie")]
+
+
 @pytest.mark.parametrize("incoming", [0, 2])
 @pytest.mark.parametrize("outgoing", [None, CardinalityStats(count=2, min=1, max=1)])
 def test_incoming_constant_violation_never_gated_by_outgoing(

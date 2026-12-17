@@ -1058,7 +1058,14 @@ class CardinalityViolationRule:
                 },
             )
 
-        yield from self._missing_bounds(label, spec, observed_min, observed_max, side)
+        yield from self._missing_bounds(
+            label,
+            spec,
+            observed_min,
+            observed_max,
+            side,
+            observed_empty=dist is not None and dist.count == 0,
+        )
 
     @staticmethod
     def _missing_bounds(
@@ -1067,8 +1074,10 @@ class CardinalityViolationRule:
         observed_min: int | None,
         observed_max: int | None,
         side: str,
+        *,
+        observed_empty: bool = False,
     ) -> Iterable[ValidationIssue]:
-        if (spec.min > 0 and observed_min is None) or (
+        if observed_empty or (spec.min > 0 and observed_min is None) or (
             spec.max is not None and observed_max is None
         ):
             yield ValidationIssue(
