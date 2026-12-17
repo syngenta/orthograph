@@ -17,8 +17,10 @@ from orthograph.graph_definition.models import (
 )
 from orthograph.graph_profile.models import (
     BoundedDistribution,
+    CardinalityStats,
     PartitionedCardinalityRow,
     PartitionKey,
+    RelationshipTypeProfile,
 )
 from tests.backends.conftest import (
     mock_execute_query,
@@ -272,6 +274,22 @@ def _value_scan_driver(
 
     driver.execute_query.side_effect = side_effect
     return driver
+
+
+def test_memgraph_zero_degree_preserves_relationship_count(
+    zero_degree_relationship: RelationshipTypeProfile,
+) -> None:
+    """Zero-degree sources do not dilute the relationship instance count."""
+    assert zero_degree_relationship.count == 1
+
+
+def test_memgraph_zero_degree_cardinality_fixture_assembly(
+    zero_degree_relationship: RelationshipTypeProfile,
+) -> None:
+    """Memgraph preserves the shared zero-degree summary without inventing variance."""
+    assert zero_degree_relationship.cardinality_stats == CardinalityStats(
+        count=2, min=0, max=1, mean=0.5, variance=None
+    )
 
 
 def test_memgraph_observed_type_counts_populated_from_scan() -> None:

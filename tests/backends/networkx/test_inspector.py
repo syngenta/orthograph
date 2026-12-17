@@ -1,11 +1,10 @@
 """Tests for NetworkxInspector."""
 
-from __future__ import annotations
-
 import networkx as nx
 import pytest
 
 from orthograph.backends.networkx.inspector import NetworkxInspector
+from orthograph.compare import profile_to_definition
 from orthograph.graph_definition.graph_definition import GraphDefinition
 from orthograph.graph_definition.models import (
     CardinalitySpec,
@@ -17,15 +16,183 @@ from orthograph.graph_definition.models import (
 )
 from orthograph.graph_profile.models import (
     BoundedDistribution,
+    CardinalityStats,
     PartitionedCardinalityRow,
     PartitionKey,
+    RelationshipTypeProfile,
     RelTypeKey,
 )
+from orthograph.profile import inspect_networkx
 
 
-def _make_graph() -> nx.MultiDiGraph[str]:
+def _make_graph() -> "nx.MultiDiGraph[str]":
     """Helper to create a fresh empty MultiDiGraph."""
     return nx.MultiDiGraph()
+
+
+def _zero_degree_graph() -> "nx.MultiDiGraph[str]":
+    """Build two eligible sources with exact-shape degrees one and zero."""
+    graph = _make_graph()
+    graph.add_node("op1", __label__="Operation", uid="op1", kind="producer")
+    graph.add_node("op2", __label__="Operation", uid="op2", kind="producer")
+    graph.add_node("s1", __label__="Sample", uid="s1", kind="output")
+    graph.add_edge("op1", "s1", __label__="HAS_OUTPUT", weight=7)
+    return graph
+
+
+def test_cardinality_includes_zero_degree_sources() -> None:
+    """Every source-label node contributes to the observed shape's population."""
+    profile = inspect_networkx(_zero_degree_graph())
+    assert profile.rel_type_profiles[
+        "Operation:HAS_OUTPUT:Sample"
+    ].cardinality_stats == CardinalityStats(
+        count=2, min=0, max=1, mean=0.5, variance=0.25
+    )
+
+
+@pytest.mark.parametrize(
+    ("source_cardinality", "expected_addresses"),
+    [("1..*", ["Operation:HAS_OUTPUT:Sample"]), ("0..*", [])],
+)
+def test_zero_degree_public_comparison(
+    source_cardinality: str, expected_addresses: list[str]
+) -> None:
+    """Public inspection exposes zero degrees to constant source-bound checks."""
+    definition = _operation_sample_model(source_cardinality)
+    result = profile_to_definition(inspect_networkx(_zero_degree_graph()), definition)
+    assert [
+        issue.entity_id
+        for issue in result.issues
+        if issue.code == "CARDINALITY_VIOLATION"
+    ] == expected_addresses
+
+
+@pytest.mark.parametrize(
+    ("nodes", "edges", "address", "expected"),
+    [
+        (
+            [("p1", "Person"), ("p2", "Person"), ("p3", "Person")],
+            [("p1", "p2", "KNOWS")],
+            "Person:KNOWS:Person",
+            CardinalityStats(count=3, min=0, max=1, mean=1 / 3, variance=2 / 9),
+        ),
+        (
+            [("p1", "Person"), ("p2", "Person")],
+            [("p1", "p1", "KNOWS")],
+            "Person:KNOWS:Person",
+            CardinalityStats(count=2, min=0, max=1, mean=0.5, variance=0.25),
+        ),
+        (
+            [("p1", "Person"), ("p2", "Person")],
+            [("p1", "p2", "KNOWS"), ("p1", "p2", "KNOWS")],
+            "Person:KNOWS:Person",
+            CardinalityStats(count=2, min=0, max=2, mean=1, variance=1),
+        ),
+        (
+            [("p1", "Person"), ("p2", "Person"), ("m", "Movie"), ("c", "City")],
+            [("p1", "m", "LIKES"), ("p2", "c", "LIKES"), ("p2", "m", "SEES")],
+            "Person:LIKES:Movie",
+            CardinalityStats(count=2, min=0, max=1, mean=0.5, variance=0.25),
+        ),
+        (
+            [("p", "Person"), ("m", "Movie"), ("c1", "Company"), ("c2", "Company")],
+            [("p", "m", "LIKES"), ("c1", "c2", "LIKES")],
+            "Company:LIKES:Company",
+            CardinalityStats(count=2, min=0, max=1, mean=0.5, variance=0.25),
+        ),
+    ],
+    ids=[
+        "target-only-sources",
+        "self-loop",
+        "parallel",
+        "other-target-and-label",
+        "other-source",
+    ],
+)
+def test_cardinality_exact_triple_population(
+    nodes: list[tuple[str, str]],
+    edges: list[tuple[str, str, str]],
+    address: str,
+    expected: CardinalityStats,
+) -> None:
+    """Only exact-triple outgoing edge instances count over all eligible sources."""
+    graph = _make_graph()
+    for node, label in nodes:
+        graph.add_node(node, __label__=label)
+    for source, target, label in edges:
+        graph.add_edge(source, target, __label__=label)
+    stats = inspect_networkx(graph).rel_type_profiles[address].cardinality_stats
+    assert stats is not None and stats.model_dump() == pytest.approx(
+        expected.model_dump()
+    )
+
+
+def test_zero_degree_preserves_relationship_count(
+    zero_degree_relationship: RelationshipTypeProfile,
+) -> None:
+    """Zero-degree sources do not dilute the exact-triple relationship count."""
+    assert zero_degree_relationship.count == 1
+
+
+def test_zero_degree_preserves_property_present_count(
+    zero_degree_relationship: RelationshipTypeProfile,
+) -> None:
+    """Zero-degree sources do not dilute exact-triple property presence counts."""
+    assert zero_degree_relationship.property_profiles["weight"].present_count == 1
+
+
+def test_zero_degree_preserves_property_total_count(
+    zero_degree_relationship: RelationshipTypeProfile,
+) -> None:
+    """Property totals count exact-triple edges rather than eligible source nodes."""
+    assert zero_degree_relationship.property_profiles["weight"].total_count == 1
+
+
+def test_zero_degree_preserves_property_type_counts(
+    zero_degree_relationship: RelationshipTypeProfile,
+) -> None:
+    """Unrelated endpoint shapes do not contribute to property type counts."""
+    assert zero_degree_relationship.property_profiles[
+        "weight"
+    ].observed_type_counts == {"int": 1}
+
+
+def test_zero_degree_preserves_property_value_distribution(
+    zero_degree_relationship: RelationshipTypeProfile,
+) -> None:
+    """Unrelated endpoint shapes do not contribute to property value distributions."""
+    assert zero_degree_relationship.property_profiles[
+        "weight"
+    ].value_distribution == BoundedDistribution(count=1, histogram={"7": 1})
+
+
+@pytest.mark.parametrize("source_cardinality", ["0..*", "1..*"])
+@pytest.mark.parametrize("include_nodes", [False, True])
+def test_absent_shapes_remain_observed_only(
+    source_cardinality: str, include_nodes: bool
+) -> None:
+    """Absent declared shapes create neither synthetic profiles nor distributions."""
+    graph = _zero_degree_graph() if include_nodes else _make_graph()
+    graph.remove_edges_from(list(graph.edges(keys=True)))
+    profile = inspect_networkx(
+        graph, graph_definition=_operation_sample_model(source_cardinality)
+    )
+    assert profile.rel_type_profiles == {}
+
+
+@pytest.mark.parametrize("source_cardinality", ["0..*", "1..*"])
+def test_absent_optional_shape_comparison_policy(source_cardinality: str) -> None:
+    """Absent optional shapes still report missing type, not cardinality findings."""
+    graph = _zero_degree_graph()
+    graph.remove_edges_from(list(graph.edges(keys=True)))
+    result = profile_to_definition(
+        inspect_networkx(graph), _operation_sample_model(source_cardinality)
+    )
+    assert [
+        (issue.code, issue.entity_id)
+        for issue in result.issues
+        if issue.code == "MISSING_REL_TYPE" or issue.code.startswith("CARDINALITY_")
+    ] == [("MISSING_REL_TYPE", "Operation:HAS_OUTPUT:Sample")]
 
 
 def _by_key(

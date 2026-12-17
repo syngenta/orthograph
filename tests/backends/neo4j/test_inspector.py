@@ -21,8 +21,10 @@ from orthograph.graph_definition.models import (
 )
 from orthograph.graph_profile.models import (
     BoundedDistribution,
+    CardinalityStats,
     PartitionedCardinalityRow,
     PartitionKey,
+    RelationshipTypeProfile,
 )
 from tests.backends.conftest import mock_execute_query
 from tests.fixtures.conftest import ActedIn, Movie, Person
@@ -503,6 +505,22 @@ def _apoc_count_correction_driver(
 
     driver.execute_query.side_effect = side_effect
     return driver
+
+
+def test_neo4j_zero_degree_preserves_relationship_count(
+    zero_degree_relationship: RelationshipTypeProfile,
+) -> None:
+    """Zero-degree sources do not dilute the relationship instance count."""
+    assert zero_degree_relationship.count == 1
+
+
+def test_neo4j_zero_degree_cardinality_fixture_assembly(
+    zero_degree_relationship: RelationshipTypeProfile,
+) -> None:
+    """Neo4j preserves the shared zero-degree summary without inventing variance."""
+    assert zero_degree_relationship.cardinality_stats == CardinalityStats(
+        count=2, min=0, max=1, mean=0.5, variance=None
+    )
 
 
 def test_apoc_no_scan_corrects_rel_present_count_undercount() -> None:

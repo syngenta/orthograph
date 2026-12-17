@@ -5,6 +5,7 @@ injected identifiers are rejected before any Cypher is produced.  These queries
 moved out of the neo4j backend because their Cypher is vendor-neutral.
 """
 
+import networkx as nx
 import pytest
 
 from orthograph.cypher.bindings import NoParams
@@ -20,6 +21,7 @@ from orthograph.graph_profile.queries.shared import (
     InspectSourcePartitionedCardinalityQuery,
     InspectTargetPartitionedCardinalityQuery,
 )
+from orthograph.profile import inspect_networkx
 
 
 def _no_params() -> NoParams:
@@ -54,6 +56,61 @@ def test_cardinality_materialize() -> None:
     assert row.max == 5
     assert row.mean == 2.5
     assert row.count == 100
+
+
+def _zero_degree_cardinality() -> InspectCardinalityQuery:
+    """Return the shared query for the matched Person-to-Movie fixture."""
+    return InspectCardinalityQuery(
+        identifiers={"label": "Person", "rel_type": "LIKES", "target_label": "Movie"}
+    )
+
+
+def test_cardinality_build_retains_zero_degree_sources() -> None:
+    """The optional exact-shape match counts relationships, not matched endpoints."""
+    cypher, _ = _zero_degree_cardinality().build(_no_params())
+    assert cypher == (
+        "MATCH (n:`Person`)"
+        " OPTIONAL MATCH (n)-[r:`LIKES`]->(m:`Movie`)"
+        " WITH n, count(r) AS degree"
+        " RETURN min(degree) AS min_degree, max(degree) AS max_degree,"
+        " avg(degree) AS avg_degree, count(n) AS sample_size"
+    )
+
+
+@pytest.mark.parametrize("field", ["count", "min", "max", "mean"])
+@pytest.mark.parametrize("edge_count", [1, 2])
+def test_cardinality_zero_degree_networkx_fixture_parity(
+    field: str, edge_count: int
+) -> None:
+    """Matched fixture rows agree with NetworkX on all shared degree moments."""
+    graph: nx.MultiDiGraph[str] = nx.MultiDiGraph()
+    graph.add_node("p1", __label__="Person")
+    graph.add_node("p2", __label__="Person")
+    graph.add_node("m", __label__="Movie")
+    for _ in range(edge_count):
+        graph.add_edge("p1", "m", __label__="LIKES")
+    observed = (
+        inspect_networkx(graph)
+        .rel_type_profiles["Person:LIKES:Movie"]
+        .cardinality_stats
+    )
+    materialized = _zero_degree_cardinality().materialize(
+        {
+            "sample_size": 2,
+            "min_degree": 0,
+            "max_degree": edge_count,
+            "avg_degree": edge_count / 2,
+        }
+    )
+    assert getattr(materialized, field) == getattr(observed, field)
+
+
+def test_cardinality_database_variance_is_unavailable() -> None:
+    """Shared query materialization does not fabricate unmeasured variance."""
+    stats = _zero_degree_cardinality().materialize(
+        {"sample_size": 2, "min_degree": 0, "max_degree": 1, "avg_degree": 0.5}
+    )
+    assert stats.variance is None
 
 
 def test_cardinality_injected_label_raises() -> None:
