@@ -371,6 +371,13 @@ corresponding `*_UNVERIFIABLE` (INFO), never a false verdict (§2).
   absent-shape comparison production policy is preserved. Optionality-aware work
   remains separately planned in [#71](https://github.com/syngenta/orthograph/issues/71)
   (umbrella #64), without implementation or closure implied here.
+- Standards rework pass 2 separates Neo4j and Memgraph relationship instance
+  counts from outgoing cardinality-summary assembly checks. Each backend shares
+  its inspected `[1, 0]` relationship through the nearest `conftest.py` fixture;
+  each test makes one logical assertion. The aggregate summary remains one
+  cohesive claim. Other tests changed for #39 were checked for independent
+  instance/property versus summary bundling; no further split was needed.
+  This is a test-only refactor, with no production or feature-policy changes.
 
 ### #38 documentation, configuration and contributor-guidance audit
 

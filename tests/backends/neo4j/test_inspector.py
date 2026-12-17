@@ -24,6 +24,7 @@ from orthograph.graph_profile.models import (
     CardinalityStats,
     PartitionedCardinalityRow,
     PartitionKey,
+    RelationshipTypeProfile,
 )
 from tests.backends.conftest import mock_execute_query
 from tests.fixtures.conftest import ActedIn, Movie, Person
@@ -506,45 +507,19 @@ def _apoc_count_correction_driver(
     return driver
 
 
-def test_neo4j_zero_degree_cardinality_fixture_assembly() -> None:
+def test_neo4j_zero_degree_preserves_relationship_count(
+    zero_degree_relationship: RelationshipTypeProfile,
+) -> None:
+    """Zero-degree sources do not dilute the relationship instance count."""
+    assert zero_degree_relationship.count == 1
+
+
+def test_neo4j_zero_degree_cardinality_fixture_assembly(
+    zero_degree_relationship: RelationshipTypeProfile,
+) -> None:
     """Neo4j preserves the shared zero-degree summary without inventing variance."""
-    driver = _apoc_count_correction_driver(
-        node_props=[],
-        rel_props=[],
-        node_total=2,
-        rel_total=1,
-        node_present={},
-        rel_present={},
-    )
-    original = driver.execute_query.side_effect
-
-    def side_effect(query: str, **kwargs: Any) -> Any:
-        """Supply the matched [1, 0] fixture row only to the exact-shape query."""
-        if "AS sample_size" in query:
-            if (
-                "MATCH (n:`Person`) OPTIONAL MATCH (n)-[r:`ACTED_IN`]->(m:`Movie`)"
-                not in query
-            ):
-                raise AssertionError(f"Unexpected cardinality query: {query}")
-            return mock_execute_query(
-                [
-                    {
-                        "sample_size": 2,
-                        "min_degree": 0,
-                        "max_degree": 1,
-                        "avg_degree": 0.5,
-                    }
-                ]
-            )
-        return original(query, **kwargs)
-
-    driver.execute_query.side_effect = side_effect
-    relationship = (
-        Neo4jInspector().inspect(driver).rel_type_profiles["Person:ACTED_IN:Movie"]
-    )
-    assert (relationship.count, relationship.cardinality_stats) == (
-        1,
-        CardinalityStats(count=2, min=0, max=1, mean=0.5, variance=None),
+    assert zero_degree_relationship.cardinality_stats == CardinalityStats(
+        count=2, min=0, max=1, mean=0.5, variance=None
     )
 
 
