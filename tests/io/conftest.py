@@ -2,12 +2,20 @@
 
 from collections.abc import Callable
 from enum import Enum, Flag, IntEnum, IntFlag, StrEnum
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from pydantic import ValidationError
 from pydantic_core import PydanticUndefined
 
-from orthograph.definition import GraphDefinition, NodeModel, RelationshipModel
+from orthograph.definition import (
+    GraphDefinition,
+    NodeModel,
+    RelationshipModel,
+    load_from_file,
+    save_to_file,
+)
 
 
 @pytest.fixture(params=["functional", "class"])
@@ -114,6 +122,78 @@ def enum_definition(
 ) -> GraphDefinition:
     """Supply a required native Enum property."""
     return enum_definition_factory(portable_enum)
+
+
+@pytest.fixture(
+    params=[
+        pytest.param((input_kind, nullable), id=f"{input_kind}-{nullable}")
+        for input_kind in (
+            "ready",
+            "member",
+            "outside",
+            "name",
+            "none",
+            "missing",
+            "numeric_string",
+            "bytes",
+            "bool",
+            "float",
+        )
+        for nullable in (False, True)
+    ]
+)
+def enum_validation_boundary_results(
+    request: pytest.FixtureRequest,
+    tmp_path: Path,
+    portable_enum: type[Enum],
+    enum_definition_factory: Callable[..., GraphDefinition],
+) -> tuple[tuple[Any, ...], tuple[Any, ...], bool]:
+    """Supply original/restored validation outcomes and expected input acceptance."""
+    input_kind, nullable = request.param
+    definition = enum_definition_factory(
+        portable_enum | None if nullable else portable_enum
+    )
+    path = tmp_path / "validation.yaml"
+    save_to_file(definition, path)
+    loaded = load_from_file(path)
+    original = (definition.relationship_types or definition.node_types)[0]
+    restored = (loaded.relationship_types or loaded.node_types)[0]
+    results = []
+    for model in (original, restored):
+        enum_type = cast(type[Enum], model.get_property_specs()["value"].python_type)
+        ready = enum_type.__members__["READY"]
+        value = {
+            "ready": ready.value,
+            "member": ready,
+            "outside": "outside",
+            "name": "READY",
+            "none": None,
+            "missing": None,
+            "numeric_string": "1",
+            "bytes": b"ready",
+            "bool": True,
+            "float": 1.0,
+        }[input_kind]
+        try:
+            instance = model.model_validate(
+                {} if input_kind == "missing" else {"value": value}
+            )
+            output = getattr(instance, "value")
+            results.append(
+                ("member", output.name, type(output.value), output.value)
+                if isinstance(output, Enum)
+                else ("none", output)
+            )
+        except ValidationError as exc:
+            results.append(("error", tuple(error["type"] for error in exc.errors())))
+    accepted = input_kind in {"ready", "member"} or input_kind == "none" and nullable
+    accepted |= (
+        input_kind in {"bool", "float"}
+        and type(portable_enum.__members__["READY"].value) is int
+    )
+    accepted |= input_kind == "numeric_string" and issubclass(portable_enum, int)
+    accepted |= input_kind == "bytes" and issubclass(portable_enum, str)
+    return results[0], results[1], accepted
 
 
 @pytest.fixture

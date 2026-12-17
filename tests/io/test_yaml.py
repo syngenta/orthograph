@@ -266,74 +266,20 @@ def test_enum_yaml_is_stable_across_registration_order(
     assert texts[0] == texts[1]
 
 
-@pytest.mark.parametrize(
-    "input_kind",
-    [
-        "ready",
-        "member",
-        "outside",
-        "name",
-        "none",
-        "missing",
-        "numeric_string",
-        "bytes",
-        "bool",
-        "float",
-    ],
-)
-@pytest.mark.parametrize("nullable", [False, True])
 def test_public_enum_roundtrip_validation_boundaries(
-    tmp_path: Path,
-    portable_enum: type[Enum],
-    enum_definition_factory: Callable[..., GraphDefinition],
-    input_kind: str,
-    nullable: bool,
+    enum_validation_boundary_results: tuple[tuple[Any, ...], tuple[Any, ...], bool],
 ) -> None:
-    """Preserve Pydantic acceptance, coercion and Enum member outputs."""
-    definition = enum_definition_factory(
-        portable_enum | None if nullable else portable_enum
-    )
-    path = tmp_path / "validation.yaml"
-    save_to_file(definition, path)
-    loaded = load_from_file(path)
-    original = (definition.relationship_types or definition.node_types)[0]
-    restored = (loaded.relationship_types or loaded.node_types)[0]
-    results = []
-    for model in (original, restored):
-        enum_type = cast(type[Enum], model.get_property_specs()["value"].python_type)
-        ready = enum_type.__members__["READY"]
-        value = {
-            "ready": ready.value,
-            "member": ready,
-            "outside": "outside",
-            "name": "READY",
-            "none": None,
-            "missing": None,
-            "numeric_string": "1",
-            "bytes": b"ready",
-            "bool": True,
-            "float": 1.0,
-        }[input_kind]
-        try:
-            instance = model.model_validate(
-                {} if input_kind == "missing" else {"value": value}
-            )
-            output = getattr(instance, "value")
-            results.append(
-                ("member", output.name, type(output.value), output.value)
-                if isinstance(output, Enum)
-                else ("none", output)
-            )
-        except ValidationError as exc:
-            results.append(("error", tuple(error["type"] for error in exc.errors())))
-    accepted = input_kind in {"ready", "member"} or input_kind == "none" and nullable
-    accepted |= (
-        input_kind in {"bool", "float"}
-        and type(portable_enum.__members__["READY"].value) is int
-    )
-    accepted |= input_kind == "numeric_string" and issubclass(portable_enum, int)
-    accepted |= input_kind == "bytes" and issubclass(portable_enum, str)
-    assert (results[0] == results[1], results[1][0] != "error") == (True, accepted)
+    """Preserve original Pydantic validation outcomes after Enum YAML round-trip."""
+    original, restored, _ = enum_validation_boundary_results
+    assert original == restored
+
+
+def test_public_enum_roundtrip_expected_input_acceptance(
+    enum_validation_boundary_results: tuple[tuple[Any, ...], tuple[Any, ...], bool],
+) -> None:
+    """Restored Enum fields accept exactly the expected input boundary cases."""
+    _, restored, accepted = enum_validation_boundary_results
+    assert (restored[0] != "error") == accepted
 
 
 @pytest.mark.parametrize("default", ["outside", 99, 1.25, True, None])
