@@ -65,6 +65,36 @@ def test_incoming_cardinality_includes_isolated_targets() -> None:
     )
 
 
+def test_incoming_zero_and_two_violate_one_through_public_comparison() -> None:
+    class Operation(NodeModel):
+        __label__ = "Operation"
+
+    class Sample(NodeModel):
+        __label__ = "Sample"
+
+    class HasOutput(RelationshipModel):
+        __label__ = "HAS_OUTPUT"
+        __source_label__ = "Operation"
+        __target_label__ = "Sample"
+        __source_cardinality__ = CardinalitySpec(min=0)
+        __target_cardinality__ = CardinalitySpec(min=1, max=1)
+
+    graph = _zero_degree_graph()
+    graph.add_node("s2", __label__="Sample")
+    graph.add_edge("op2", "s1", __label__="HAS_OUTPUT")
+    definition = GraphDefinition(
+        name="Incoming", node_types=[Operation, Sample], relationship_types=[HasOutput]
+    )
+    result = profile_to_definition(inspect_networkx(graph), definition)
+    violations = [i for i in result.issues if i.code == "CARDINALITY_VIOLATION"]
+    assert len(violations) == 1
+    assert violations[0].entity_id == "Operation:HAS_OUTPUT:Sample"
+    assert violations[0].context["side"] == "target"
+    assert violations[0].context["observed_min"] == 0
+    assert violations[0].context["observed_max"] == 2
+    assert not result.is_valid
+
+
 @pytest.mark.parametrize(
     ("source_cardinality", "expected_addresses"),
     [("1..*", ["Operation:HAS_OUTPUT:Sample"]), ("0..*", [])],

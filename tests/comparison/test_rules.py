@@ -1036,6 +1036,87 @@ def test_conditional_partial_evidence_never_fabricates_zero(side: str) -> None:
     assert any(i.code == "CARDINALITY_UNVERIFIABLE" and i.context.get("side") == side for i in issues)
 
 
+@pytest.mark.parametrize("source_conditional", [False, True])
+@pytest.mark.parametrize("target_conditional", [False, True])
+@pytest.mark.parametrize("missing", [None, "source", "target"])
+def test_all_cardinality_orientations_enforce_available_side(
+    source_conditional: bool, target_conditional: bool, missing: str | None
+) -> None:
+    spec = CardinalitySpec(min=1, max=1)
+    card = ConditionalCardinality(rules=[ConditionalRule(
+        source=PropMatch(conditions={"kind": "actor"}),
+        target=PropMatch(conditions={"kind": "actor"}), spec=spec,
+    )], default=CardinalitySpec(min=0))
+    class Mixed(_ActedIn):
+        __source_cardinality__ = card if source_conditional else spec
+        __target_cardinality__ = card if target_conditional else spec
+
+    row = PartitionedCardinalityRow(
+        key=PartitionKey(source={"kind": "actor"}, target={"kind": "actor"}),
+        stats=BoundedDistribution(count=1, min=0, max=0),
+    )
+    profile = RelationshipTypeProfile(
+        rel_type="ACTED_IN", count=1, source_label="Person", target_label="Movie",
+        source_cardinality_stats=None if source_conditional or missing == "source" else CardinalityStats(count=1, min=0, max=0),
+        target_cardinality_stats=None if target_conditional or missing == "target" else CardinalityStats(count=1, min=0, max=0),
+        source_partitioned_cardinality=[row] if source_conditional and missing != "source" else None,
+        target_partitioned_cardinality=[row] if target_conditional and missing != "target" else None,
+    )
+    issues = list(CardinalityViolationRule()(_ctx(
+        address="Person:ACTED_IN:Movie", left=Mixed, right=profile,
+    )))
+    assert {i.context["side"] for i in issues if i.code == "CARDINALITY_VIOLATION"} == {"source", "target"} - {missing}
+    assert {i.context["side"] for i in issues if i.code == "CARDINALITY_UNVERIFIABLE"} == (set() if missing is None else {missing})
+
+
+@pytest.mark.parametrize("degree", [0, 1, 2])
+def test_undirected_cardinality_explicitly_unverifiable(degree: int) -> None:
+    class Undirected(_ActedIn):
+        __directed__ = False
+        __source_cardinality__ = CardinalitySpec(min=1, max=1)
+        __target_cardinality__ = CardinalitySpec(min=1, max=1)
+
+    profile = RelationshipTypeProfile(
+        rel_type="ACTED_IN", count=1, source_label="Person", target_label="Movie",
+        source_cardinality_stats=CardinalityStats(count=1, min=degree, max=degree),
+        target_cardinality_stats=CardinalityStats(count=1, min=degree, max=degree),
+    )
+    issues = list(CardinalityViolationRule()(_ctx(
+        address="Person:ACTED_IN:Movie", left=Undirected, right=profile,
+    )))
+    assert len(issues) == 1
+    assert issues[0].code == "CARDINALITY_UNVERIFIABLE"
+    assert issues[0].severity == Severity.INFO
+    assert "undirected" in issues[0].message
+
+
+@pytest.mark.parametrize("side", ["source", "target"])
+@pytest.mark.parametrize("minimum,maximum,violation,unverifiable", [
+    (None, 1, False, True), (1, None, False, True),
+    (None, 2, True, True), (0, None, True, True), (1, 1, False, False),
+])
+def test_constant_partial_bounds_are_checked_honestly(
+    side: str, minimum: int | None, maximum: int | None,
+    violation: bool, unverifiable: bool,
+) -> None:
+    class One(_ActedIn):
+        __source_cardinality__ = CardinalitySpec(min=1, max=1)
+        __target_cardinality__ = CardinalitySpec(min=1, max=1)
+
+    evidence = CardinalityStats(count=1, min=minimum, max=maximum)
+    profile = RelationshipTypeProfile(
+        rel_type="ACTED_IN", count=1, source_label="Person", target_label="Movie",
+        source_cardinality_stats=evidence if side == "source" else None,
+        target_cardinality_stats=evidence if side == "target" else None,
+    )
+    issues = list(CardinalityViolationRule()(_ctx(
+        address="Person:ACTED_IN:Movie", left=One, right=profile,
+    )))
+    codes = {i.code for i in issues if i.context["side"] == side}
+    assert ("CARDINALITY_VIOLATION" in codes) == violation
+    assert ("CARDINALITY_UNVERIFIABLE" in codes) == unverifiable
+
+
 def test_cardinality_violation_rule_code_and_severity():
     rule = CardinalityViolationRule()
     # _ActedIn has source_cardinality ONE_OR_MORE (min=1); min=0 violates
@@ -1049,7 +1130,9 @@ def test_cardinality_violation_rule_code_and_severity():
     )
     ctx = _ctx(address="Person:ACTED_IN:Movie", left=_ActedIn, right=rtp)
     issues = list(rule(ctx))
-    assert len(issues) == 1
+    assert len(issues) == 2
+    assert issues[1].code == "CARDINALITY_UNVERIFIABLE"
+    assert issues[1].context["side"] == "target"
     assert issues[0].code == "CARDINALITY_VIOLATION"
     assert issues[0].severity == Severity.ERROR
     assert issues[0].entity_type == EntityType.RELATIONSHIP
@@ -1066,7 +1149,10 @@ def test_cardinality_violation_rule_no_issue_when_satisfied():
         source_cardinality_stats=CardinalityStats(count=2, min=1, max=3, mean=2.0),
     )
     ctx = _ctx(address="Person:ACTED_IN:Movie", left=_ActedIn, right=rtp)
-    assert list(rule(ctx)) == []
+    issues = list(rule(ctx))
+    assert len(issues) == 1
+    assert issues[0].code == "CARDINALITY_UNVERIFIABLE"
+    assert issues[0].context["side"] == "target"
 
 
 def test_cardinality_violation_rule_no_issue_when_no_stats():
@@ -1080,7 +1166,10 @@ def test_cardinality_violation_rule_no_issue_when_no_stats():
         target_label="Movie",
     )
     ctx = _ctx(address="Person:ACTED_IN:Movie", left=_ActedIn, right=rtp)
-    assert list(rule(ctx)) == []
+    issues = list(rule(ctx))
+    assert len(issues) == 2
+    assert all(i.code == "CARDINALITY_UNVERIFIABLE" for i in issues)
+    assert {i.context["side"] for i in issues} == {"source", "target"}
 
 
 def test_cardinality_violation_rule_satisfies_protocol():
@@ -1415,9 +1504,9 @@ def test_case_b_extension_via_injection():
     assert len(unverifiable) == 1
     assert unverifiable[0].entity_id == "Person.name"
 
-    # Total: 3 issues — 1 MISSING_PROPERTY, 1 injected Case-B, 1 CONSTRAINT_UNVERIFIABLE
-    assert len(result.issues) == 3, (
-        f"Expected exactly 3 issues total; got {len(result.issues)}: "
+    # Also report the two explicitly unavailable directional aggregates.
+    assert len(result.issues) == 5, (
+        f"Expected exactly 5 issues total; got {len(result.issues)}: "
         + str([(i.code, i.entity_id) for i in result.issues])
     )
 
@@ -1509,7 +1598,8 @@ def test_cardinality_violation_rule_conditional_yields_unverifiable():
         address="Operation:HAS_OUTPUT:Sample", left=_HasOutputConditional, right=rtp
     )
     issues = list(rule(ctx))
-    assert len(issues) == 1
+    assert len(issues) == 2
+    assert {i.context["side"] for i in issues} == {"source", "target"}
     assert issues[0].code == "CARDINALITY_UNVERIFIABLE"
     assert issues[0].severity == Severity.INFO
     assert issues[0].entity_type == EntityType.RELATIONSHIP
@@ -1549,7 +1639,8 @@ def test_cardinality_violation_rule_constant_unchanged_regression():
     )
     ctx = _ctx(address="Person:ACTED_IN:Movie", left=_ActedIn, right=rtp)
     issues = list(rule(ctx))
-    assert len(issues) == 1
+    assert len(issues) == 2
+    assert issues[1].code == "CARDINALITY_UNVERIFIABLE"
     assert issues[0].code == "CARDINALITY_VIOLATION"
 
 
@@ -2228,7 +2319,8 @@ def test_cardinality_conditional_no_breakdown_unverifiable():
     rule = CardinalityViolationRule()
     rtp = _e415_profile(None)
     issues = list(rule(_e415_ctx(rtp)))
-    assert len(issues) == 1
+    assert len(issues) == 2
+    assert {i.context["side"] for i in issues} == {"source", "target"}
     assert issues[0].code == "CARDINALITY_UNVERIFIABLE"
     assert issues[0].severity == Severity.INFO
 
@@ -2895,7 +2987,7 @@ def test_multi_property_partition_within_bounds_no_violation():
     ]
     issues = list(rule(_multi_prop_ctx(model, rt_class, source_partitioned)))
     codes = {i.code for i in issues}
-    assert "CARDINALITY_UNVERIFIABLE" not in codes
+    assert not any(i.code == "CARDINALITY_UNVERIFIABLE" and i.context.get("side") == "source" for i in issues)
     assert "CARDINALITY_VIOLATION" not in codes
 
 
@@ -2976,6 +3068,7 @@ def test_multi_property_absent_breakdown_still_yields_unverifiable():
     model, rt_class = _multi_prop_model()
     rule = CardinalityViolationRule()
     issues = list(rule(_multi_prop_ctx(model, rt_class, None)))
-    assert len(issues) == 1
+    assert len(issues) == 2
+    assert {i.context["side"] for i in issues} == {"source", "target"}
     assert issues[0].code == "CARDINALITY_UNVERIFIABLE"
     assert issues[0].severity == Severity.INFO
