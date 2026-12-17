@@ -215,7 +215,7 @@ def _cardinality_tab(profile: GraphProfile):
 
     charts = []
     for rt, rtp in sorted(profile.rel_type_profiles.items()):
-        cs = rtp.cardinality_stats
+        cs = rtp.source_cardinality_stats
         if cs is None:
             continue
 

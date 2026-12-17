@@ -3,6 +3,9 @@
 import math
 from datetime import datetime
 
+import pytest
+from pydantic import ValidationError
+
 from orthograph.graph_profile.models import (
     BoundedDistribution,
     CardinalityStats,
@@ -314,8 +317,67 @@ def test_node_type_profile():
 # --- RelationshipTypeProfile ---
 
 
+@pytest.mark.parametrize("side", ["source", "target"])
+def test_relationship_cardinality_fields_are_required(side: str) -> None:
+    """An unavailable side must be explicit, not silently defaulted."""
+    payload = {
+        "rel_type": "KNOWS",
+        "count": 1,
+        "source_label": "Person",
+        "target_label": "Person",
+        f"{side}_cardinality_stats": None,
+    }
+    with pytest.raises(ValidationError):
+        RelationshipTypeProfile.model_validate(payload)
+
+
+@pytest.mark.parametrize("encoding", ["dict", "json"])
+@pytest.mark.parametrize("target", [None, CardinalityStats(count=2, min=0, max=2)])
+def test_directional_profile_round_trip(
+    encoding: str, target: CardinalityStats | None
+) -> None:
+    """Both nullable sides retain their own evidence across a graph round-trip."""
+    profile = GraphProfile(
+        source="test",
+        rel_type_profiles={
+            "Person:KNOWS:Person": RelationshipTypeProfile(
+                rel_type="KNOWS",
+                count=2,
+                source_label="Person",
+                target_label="Person",
+                source_cardinality_stats=CardinalityStats(count=2, min=1, max=1),
+                target_cardinality_stats=target,
+            )
+        },
+    )
+    restored = (
+        GraphProfile.model_validate(profile.model_dump())
+        if encoding == "dict"
+        else GraphProfile.model_validate_json(profile.model_dump_json())
+    )
+    assert restored == profile
+
+
+@pytest.mark.parametrize("new_fields", [False, True])
+def test_retired_cardinality_payload_is_rejected(new_fields: bool) -> None:
+    """The retired aggregate is rejected even alongside the new fields."""
+    payload = {
+        "rel_type": "KNOWS",
+        "count": 1,
+        "source_label": "Person",
+        "target_label": "Person",
+        "cardinality_stats": None,
+    }
+    if new_fields:
+        payload.update(source_cardinality_stats=None, target_cardinality_stats=None)
+    with pytest.raises(ValidationError):
+        RelationshipTypeProfile.model_validate(payload)
+
+
 def test_relationship_type_profile():
     r = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="ACTED_IN",
         count=200,
         source_label="Person",
@@ -325,12 +387,14 @@ def test_relationship_type_profile():
     assert r.count == 200
     assert r.source_label == "Person"
     assert r.target_label == "Movie"
-    assert r.cardinality_stats is None
+    assert r.source_cardinality_stats is None
 
 
 def test_relationship_type_profile_scalar_endpoints_describe_one_shape():
     """A profile carries scalar endpoints — exactly one (src, label, tgt) shape."""
     r = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="KNOWS",
         count=10,
         source_label="Person",
@@ -345,14 +409,15 @@ def test_relationship_type_profile_scalar_endpoints_describe_one_shape():
 def test_relationship_type_profile_with_cardinality():
     stats = CardinalityStats(count=50, min=1.0, max=10.0, mean=3.5)
     r = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="ACTED_IN",
         count=200,
         source_label="Person",
         target_label="Movie",
-        cardinality_stats=stats,
+        source_cardinality_stats=stats,
     )
-    assert r.cardinality_stats is not None
-    assert r.cardinality_stats.mean == 3.5
+    assert r.source_cardinality_stats is not None
+    assert r.source_cardinality_stats.mean == 3.5
 
 
 # --- GraphProfile ---
@@ -375,6 +440,8 @@ def test_graph_profile_with_data():
         },
         rel_type_profiles={
             key: RelationshipTypeProfile(
+                source_cardinality_stats=None,
+                target_cardinality_stats=None,
                 rel_type="ACTED_IN",
                 count=20,
                 source_label="Person",
@@ -394,18 +461,20 @@ def test_graph_profile_distinguishes_same_label_different_endpoints():
         source="networkx",
         rel_type_profiles={
             k1: RelationshipTypeProfile(
+                target_cardinality_stats=None,
                 rel_type="KNOWS",
                 count=7,
                 source_label="Person",
                 target_label="Person",
-                cardinality_stats=CardinalityStats(count=7, min=1.0, max=3.0),
+                source_cardinality_stats=CardinalityStats(count=7, min=1.0, max=3.0),
             ),
             k2: RelationshipTypeProfile(
+                target_cardinality_stats=None,
                 rel_type="KNOWS",
                 count=2,
                 source_label="Company",
                 target_label="Company",
-                cardinality_stats=CardinalityStats(count=2, min=4.0, max=9.0),
+                source_cardinality_stats=CardinalityStats(count=2, min=4.0, max=9.0),
             ),
         },
     )
@@ -417,8 +486,8 @@ def test_graph_profile_distinguishes_same_label_different_endpoints():
     # Statistics are NOT blended across the two shapes.
     assert profile.rel_type_profiles[k1].count == 7
     assert profile.rel_type_profiles[k2].count == 2
-    stats1 = profile.rel_type_profiles[k1].cardinality_stats
-    stats2 = profile.rel_type_profiles[k2].cardinality_stats
+    stats1 = profile.rel_type_profiles[k1].source_cardinality_stats
+    stats2 = profile.rel_type_profiles[k2].source_cardinality_stats
     assert stats1 is not None
     assert stats1.max == 3.0
     assert stats2 is not None
@@ -588,11 +657,12 @@ def test_full_reshaped_graph_profile_round_trip():
         },
         rel_type_profiles={
             "Person:ACTED_IN:Movie": RelationshipTypeProfile(
+                target_cardinality_stats=None,
                 rel_type="ACTED_IN",
                 count=200,
                 source_label="Person",
                 target_label="Movie",
-                cardinality_stats=cardinality,
+                source_cardinality_stats=cardinality,
             )
         },
         constraints=[
@@ -637,11 +707,11 @@ def test_full_reshaped_graph_profile_round_trip():
 
     # Cardinality stats (re-expressed on BoundedDistribution)
     rel = restored.rel_type_profiles["Person:ACTED_IN:Movie"]
-    assert rel.cardinality_stats is not None
-    assert rel.cardinality_stats.count == 50
-    assert rel.cardinality_stats.min == 1.0
-    assert rel.cardinality_stats.variance == 2.1
-    assert isinstance(rel.cardinality_stats, CardinalityStats)
+    assert rel.source_cardinality_stats is not None
+    assert rel.source_cardinality_stats.count == 50
+    assert rel.source_cardinality_stats.min == 1.0
+    assert rel.source_cardinality_stats.variance == 2.1
+    assert isinstance(rel.source_cardinality_stats, CardinalityStats)
 
     # Constraints
     assert len(restored.constraints) == 1
@@ -828,6 +898,8 @@ def test_partitioned_cardinality_row_cardinality_stats_loses_subtype():
 def test_relationship_type_profile_partitioned_cardinality_defaults_none():
     """Both per-side breakdowns default to None (non-conditional unchanged)."""
     r = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="ACTED_IN",
         count=200,
         source_label="Person",
@@ -850,6 +922,8 @@ def test_relationship_type_profile_with_partitioned_cardinality():
         ),
     ]
     r = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="PRODUCES",
         count=15,
         source_label="Operation",
@@ -871,6 +945,8 @@ def test_relationship_type_profile_both_sides_independent():
     """
     key = PartitionKey(source={"step": "subsampling"}, target={"step": "subsampling"})
     r = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="HAS_OUTPUT",
         count=4,
         source_label="Operation",
@@ -913,11 +989,12 @@ def test_relationship_type_profile_partitioned_cardinality_round_trip():
         ),
     ]
     r = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="PRODUCES",
         count=13,
         source_label="Operation",
         target_label="Sample",
-        cardinality_stats=CardinalityStats(count=13, min=0.0, max=2.0),
+        source_cardinality_stats=CardinalityStats(count=13, min=0.0, max=2.0),
         source_partitioned_cardinality=source_rows,
         target_partitioned_cardinality=target_rows,
     )
@@ -930,15 +1007,16 @@ def test_relationship_type_profile_partitioned_cardinality_round_trip():
 
 
 def test_relationship_type_profile_existing_aggregate_unaffected():
-    """cardinality_stats (aggregate) is unaffected when a per-side breakdown is
+    """source_cardinality_stats is unaffected when a per-side breakdown is
     also set."""
     agg = CardinalityStats(count=15, min=0.0, max=2.0, mean=1.0)
     r = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="REL",
         count=15,
         source_label="A",
         target_label="B",
-        cardinality_stats=agg,
+        source_cardinality_stats=agg,
         source_partitioned_cardinality=[
             PartitionedCardinalityRow(
                 key=PartitionKey(source={"k": "v"}, target={}),
@@ -946,7 +1024,7 @@ def test_relationship_type_profile_existing_aggregate_unaffected():
             )
         ],
     )
-    assert r.cardinality_stats == agg
+    assert r.source_cardinality_stats == agg
     assert r.source_partitioned_cardinality is not None
 
 

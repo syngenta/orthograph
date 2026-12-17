@@ -24,12 +24,19 @@ from orthograph.graph_profile.models import (
 )
 from tests.backends.conftest import (
     mock_execute_query,
-    ordered_side_effect_with_counts,
+    without_incoming_evidence,
+)
+from tests.backends.conftest import (
+    ordered_side_effect_with_counts as _ordered_side_effect_with_counts,
 )
 from tests.fixtures.conftest import ActedIn, Movie, Person
 
 
 # --- Helpers ---
+
+
+def ordered_side_effect_with_counts(*args: Any, **kwargs: Any) -> Any:
+    return without_incoming_evidence(_ordered_side_effect_with_counts(*args, **kwargs))
 
 
 def _by_key(
@@ -175,8 +182,8 @@ def test_memgraph_inspect_produces_profile() -> None:
     # scalar endpoints populated
     assert acted_in.source_label == "Person"
     assert acted_in.target_label == "Movie"
-    assert acted_in.cardinality_stats is not None
-    assert acted_in.cardinality_stats.count == 10
+    assert acted_in.source_cardinality_stats is not None
+    assert acted_in.source_cardinality_stats.count == 10
 
     # Constraints
     assert len(profile.constraints) == 2
@@ -272,7 +279,7 @@ def _value_scan_driver(
         # not under test here, answer with empty rows.
         return mock_execute_query([], [])
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
     return driver
 
 
@@ -283,11 +290,20 @@ def test_memgraph_zero_degree_preserves_relationship_count(
     assert zero_degree_relationship.count == 1
 
 
+def test_memgraph_incoming_evidence_is_independent(
+    zero_degree_relationship: RelationshipTypeProfile,
+) -> None:
+    """Incoming evidence uses its own population rather than the outgoing summary."""
+    assert zero_degree_relationship.target_cardinality_stats == CardinalityStats(
+        count=3, min=0, max=1, mean=1 / 3
+    )
+
+
 def test_memgraph_zero_degree_cardinality_fixture_assembly(
     zero_degree_relationship: RelationshipTypeProfile,
 ) -> None:
     """Memgraph preserves the shared zero-degree summary without inventing variance."""
-    assert zero_degree_relationship.cardinality_stats == CardinalityStats(
+    assert zero_degree_relationship.source_cardinality_stats == CardinalityStats(
         count=2, min=0, max=1, mean=0.5, variance=None
     )
 
@@ -1049,7 +1065,7 @@ def test_memgraph_partitioned_cardinality_constant_type_is_none() -> None:
 
     assert acted_in.source_partitioned_cardinality is None
     assert acted_in.target_partitioned_cardinality is None
-    assert acted_in.cardinality_stats is not None
+    assert acted_in.source_cardinality_stats is not None
 
 
 def test_memgraph_partitioned_cardinality_no_definition_is_none() -> None:
@@ -1260,7 +1276,7 @@ def test_memgraph_validate_database_forwards_graph_definition() -> None:
             partitioned_issued = True
         return ordered(*args, **kwargs)
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     from orthograph.backends.memgraph.inspector import (
         validate_database as memgraph_validate,
@@ -1543,7 +1559,7 @@ def test_memgraph_partitioned_cardinality_both_sides_parity_with_networkx() -> N
             )
         raise AssertionError(f"Unrecognised partitioned query Cypher: {cypher!r}")
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     mg_profile = MemgraphInspector().inspect(driver, graph_definition=gd)
     mg_rtp = mg_profile.rel_type_profiles["Operation:MAKES:Sample"]

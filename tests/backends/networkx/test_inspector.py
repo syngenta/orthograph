@@ -5,6 +5,7 @@ import pytest
 
 from orthograph.backends.networkx.inspector import NetworkxInspector
 from orthograph.compare import profile_to_definition
+from orthograph.diagnostics.result import ValidationResult
 from orthograph.graph_definition.graph_definition import GraphDefinition
 from orthograph.graph_definition.models import (
     CardinalitySpec,
@@ -45,9 +46,70 @@ def test_cardinality_includes_zero_degree_sources() -> None:
     profile = inspect_networkx(_zero_degree_graph())
     assert profile.rel_type_profiles[
         "Operation:HAS_OUTPUT:Sample"
-    ].cardinality_stats == CardinalityStats(
+    ].source_cardinality_stats == CardinalityStats(
         count=2, min=0, max=1, mean=0.5, variance=0.25
     )
+
+
+def test_incoming_cardinality_includes_isolated_targets() -> None:
+    """An observed shape counts parallel edges and zero-degree target nodes."""
+    graph = _zero_degree_graph()
+    graph.add_node("s2", __label__="Sample")
+    graph.add_edge("op1", "s1", __label__="HAS_OUTPUT")
+    graph.add_node("other", __label__="Other")
+    graph.add_edge("other", "s2", __label__="HAS_OUTPUT")
+    graph.add_edge("op2", "s2", __label__="UNRELATED")
+    assert inspect_networkx(graph).rel_type_profiles[
+        "Operation:HAS_OUTPUT:Sample"
+    ].target_cardinality_stats == CardinalityStats(
+        count=2, min=0, max=2, mean=1, variance=1
+    )
+
+
+def _incoming_zero_and_two_comparison() -> ValidationResult:
+    """Compare incoming degrees zero and two against an exactly-one declaration."""
+
+    class Operation(NodeModel):
+        __label__ = "Operation"
+
+    class Sample(NodeModel):
+        __label__ = "Sample"
+
+    class HasOutput(RelationshipModel):
+        __label__ = "HAS_OUTPUT"
+        __source_label__ = "Operation"
+        __target_label__ = "Sample"
+        __source_cardinality__ = CardinalitySpec(min=0)
+        __target_cardinality__ = CardinalitySpec(min=1, max=1)
+
+    graph = _zero_degree_graph()
+    graph.add_node("s2", __label__="Sample")
+    graph.add_edge("op2", "s1", __label__="HAS_OUTPUT")
+    definition = GraphDefinition(
+        name="Incoming", node_types=[Operation, Sample], relationship_types=[HasOutput]
+    )
+    return profile_to_definition(inspect_networkx(graph), definition)
+
+
+def test_incoming_zero_and_two_violate_one_through_public_comparison() -> None:
+    """Public comparison diagnoses incoming degrees zero and two at the exact shape."""
+    result = _incoming_zero_and_two_comparison()
+    violations = [i for i in result.issues if i.code == "CARDINALITY_VIOLATION"]
+    assert [
+        (
+            i.entity_id,
+            i.context["side"],
+            i.context["observed_min"],
+            i.context["observed_max"],
+        )
+        for i in violations
+    ] == [("Operation:HAS_OUTPUT:Sample", "target", 0, 2)]
+
+
+def test_incoming_degree_breach_makes_public_comparison_invalid() -> None:
+    """An incoming exactly-one breach invalidates the public comparison result."""
+    result = _incoming_zero_and_two_comparison()
+    assert not result.is_valid
 
 
 @pytest.mark.parametrize(
@@ -121,9 +183,28 @@ def test_cardinality_exact_triple_population(
         graph.add_node(node, __label__=label)
     for source, target, label in edges:
         graph.add_edge(source, target, __label__=label)
-    stats = inspect_networkx(graph).rel_type_profiles[address].cardinality_stats
+    stats = inspect_networkx(graph).rel_type_profiles[address].source_cardinality_stats
     assert stats is not None and stats.model_dump() == pytest.approx(
         expected.model_dump()
+    )
+
+
+@pytest.mark.parametrize("self_loop", [False, True])
+def test_incoming_equal_labels_and_parallel_self_loops(self_loop: bool) -> None:
+    """Equal labels include source-only nodes and count each loop once incoming."""
+    graph = _make_graph()
+    for node in ("p1", "p2", "isolated"):
+        graph.add_node(node, __label__="Person")
+    target = "p1" if self_loop else "p2"
+    graph.add_edge("p1", target, __label__="KNOWS")
+    graph.add_edge("p1", target, __label__="KNOWS")
+    stats = (
+        inspect_networkx(graph)
+        .rel_type_profiles["Person:KNOWS:Person"]
+        .target_cardinality_stats
+    )
+    assert stats is not None and stats.model_dump() == pytest.approx(
+        CardinalityStats(count=3, min=0, max=2, mean=2 / 3, variance=8 / 9).model_dump()
     )
 
 
@@ -371,8 +452,8 @@ def test_inspect_distinct_profile_per_endpoint_shape():
     assert profile.rel_type_profiles[company].count == 1
 
     # cardinality_stats are NOT blended (Person side: one source with degree 3).
-    person_stats = profile.rel_type_profiles[person].cardinality_stats
-    company_stats = profile.rel_type_profiles[company].cardinality_stats
+    person_stats = profile.rel_type_profiles[person].source_cardinality_stats
+    company_stats = profile.rel_type_profiles[company].source_cardinality_stats
     assert person_stats is not None
     assert person_stats.max == 3
     assert company_stats is not None
@@ -438,7 +519,7 @@ def test_inspect_cardinality_stats():
     acted_in = str(
         RelTypeKey(source_label="Person", label="ACTED_IN", target_label="Movie")
     )
-    stats = profile.rel_type_profiles[acted_in].cardinality_stats
+    stats = profile.rel_type_profiles[acted_in].source_cardinality_stats
 
     assert stats is not None
     assert stats.min == 1
@@ -491,7 +572,7 @@ def test_inspect_full_graph():
     assert acted_in_props["role"].present_count == 3
 
     # Cardinality
-    acted_in_stats = profile.rel_type_profiles[acted_in].cardinality_stats
+    acted_in_stats = profile.rel_type_profiles[acted_in].source_cardinality_stats
     assert acted_in_stats is not None
     assert acted_in_stats.min == 1  # Bob has 1
     assert acted_in_stats.max == 2  # Alice has 2
@@ -808,7 +889,7 @@ def test_inspect_partitioned_cardinality_constant_is_none():
     assert rel.source_partitioned_cardinality is None
     assert rel.target_partitioned_cardinality is None
     # The simple aggregate is still gathered.
-    assert rel.cardinality_stats is not None
+    assert rel.source_cardinality_stats is not None
 
 
 def test_inspect_partitioned_cardinality_without_definition_is_none():

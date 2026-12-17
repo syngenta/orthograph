@@ -70,7 +70,8 @@
           "completeness": 1.0
         }
       },
-      "cardinality_stats": {
+      "target_cardinality_stats": null,
+      "source_cardinality_stats": {
         "count": 50,
         "min": 0.0,
         "max": 5.0,

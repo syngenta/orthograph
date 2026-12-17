@@ -148,11 +148,14 @@ def sample_profile() -> GraphProfile:
         },
         rel_type_profiles={
             "Person:ACTED_IN:Movie": RelationshipTypeProfile(
+                target_cardinality_stats=None,
                 rel_type="ACTED_IN",
                 count=12,
                 source_label="Person",
                 target_label="Movie",
-                cardinality_stats=CardinalityStats(count=5, min=1, max=4, mean=2.4),
+                source_cardinality_stats=CardinalityStats(
+                    count=5, min=1, max=4, mean=2.4
+                ),
             ),
         },
     )
@@ -508,11 +511,12 @@ def test_profile_to_text_all_none_fields_no_crash():
         },
         rel_type_profiles={
             "A:REL:A": RelationshipTypeProfile(
+                target_cardinality_stats=None,
                 rel_type="REL",
                 count=0,
                 source_label="A",
                 target_label="A",
-                cardinality_stats=None,
+                source_cardinality_stats=None,
             )
         },
     )
@@ -693,12 +697,16 @@ def _make_two_shape_profile() -> GraphProfile:
         node_type_profiles={},
         rel_type_profiles={
             "Person:KNOWS:Person": RelationshipTypeProfile(
+                source_cardinality_stats=None,
+                target_cardinality_stats=None,
                 rel_type="KNOWS",
                 source_label="Person",
                 target_label="Person",
                 count=5,
             ),
             "Company:KNOWS:Company": RelationshipTypeProfile(
+                source_cardinality_stats=None,
+                target_cardinality_stats=None,
                 rel_type="KNOWS",
                 source_label="Company",
                 target_label="Company",
@@ -750,11 +758,12 @@ def _make_partitioned_profile() -> GraphProfile:
         timestamp=datetime(2026, 1, 1, 12, 0),
         rel_type_profiles={
             "Sample:IS_INPUT:Operation": RelationshipTypeProfile(
+                target_cardinality_stats=None,
                 rel_type="IS_INPUT",
                 count=105,
                 source_label="Sample",
                 target_label="Operation",
-                cardinality_stats=CardinalityStats(
+                source_cardinality_stats=CardinalityStats(
                     count=149, min=0.0, max=3.0, mean=0.7
                 ),
                 target_partitioned_cardinality=[
@@ -809,11 +818,14 @@ def sample_profile_no_partitions() -> GraphProfile:
         timestamp=datetime(2026, 1, 1, 12, 0),
         rel_type_profiles={
             "Person:KNOWS:Person": RelationshipTypeProfile(
+                target_cardinality_stats=None,
                 rel_type="KNOWS",
                 count=3,
                 source_label="Person",
                 target_label="Person",
-                cardinality_stats=CardinalityStats(count=3, min=0, max=2, mean=1.0),
+                source_cardinality_stats=CardinalityStats(
+                    count=3, min=0, max=2, mean=1.0
+                ),
             )
         },
     )
@@ -826,6 +838,8 @@ def test_profile_to_text_renders_both_sides_when_present() -> None:
         timestamp=datetime(2026, 1, 1, 12, 0),
         rel_type_profiles={
             "A:REL:B": RelationshipTypeProfile(
+                source_cardinality_stats=None,
+                target_cardinality_stats=None,
                 rel_type="REL",
                 count=12,
                 source_label="A",

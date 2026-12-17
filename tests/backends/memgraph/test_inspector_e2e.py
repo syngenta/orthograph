@@ -265,7 +265,7 @@ def test_cardinality_stats_populated(
 ) -> None:
     _seed(memgraph_driver)
     profile = MemgraphInspector().inspect(memgraph_driver)
-    cs = profile.rel_type_profiles["Person:ACTED_IN:Movie"].cardinality_stats
+    cs = profile.rel_type_profiles["Person:ACTED_IN:Movie"].source_cardinality_stats
     assert cs is not None
     assert cs.min == 1
     assert cs.max == 2
@@ -280,7 +280,7 @@ def test_cardinality_not_computed_against_target_label(
     """Regression: cardinality must not be computed against Movie (target)."""
     _seed(memgraph_driver)
     profile = MemgraphInspector().inspect(memgraph_driver)
-    cs = profile.rel_type_profiles["Person:ACTED_IN:Movie"].cardinality_stats
+    cs = profile.rel_type_profiles["Person:ACTED_IN:Movie"].source_cardinality_stats
     assert cs is not None
     assert cs.min is not None and cs.min > 0, (
         "min == 0: cardinality was computed against the target label"

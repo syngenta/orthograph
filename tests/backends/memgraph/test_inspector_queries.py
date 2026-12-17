@@ -314,7 +314,8 @@ def test_memgraph_catalogue_registered_names() -> None:
     assert "memgraph.inspect.rel_type_counts" in names
     assert "memgraph.inspect.node_value_histogram" in names
     assert "memgraph.inspect.rel_value_histogram" in names
-    assert len(names) == 13
+    assert len(names) == 14
+    assert "memgraph.inspect.cardinality.incoming" in names
 
 
 def test_memgraph_catalogue_all_reads_have_output_schema() -> None:

@@ -160,7 +160,12 @@ def test_compare_profiles_node_label_only_in_right():
 
 def test_compare_profiles_rel_type_only_in_left():
     rtp = RelationshipTypeProfile(
-        rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
+        rel_type="ACTED_IN",
+        count=5,
+        source_label="Person",
+        target_label="Movie",
     )
     left = GraphProfile(
         source="left",
@@ -175,7 +180,12 @@ def test_compare_profiles_rel_type_only_in_left():
 
 def test_compare_profiles_rel_type_only_in_right():
     rtp = RelationshipTypeProfile(
-        rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
+        rel_type="ACTED_IN",
+        count=5,
+        source_label="Person",
+        target_label="Movie",
     )
     left = GraphProfile(source="left")
     right = GraphProfile(
@@ -274,12 +284,16 @@ def test_compare_profiles_endpoint_difference_is_presence_diff():
     profile↔profile endpoint difference surfaces as REL_TYPE_ONLY_IN_* presence
     diffs — not ENDPOINTS_CHANGED."""
     rtp_left = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="ACTED_IN",
         count=5,
         source_label="Person",
         target_label="Movie",
     )
     rtp_right = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="ACTED_IN",
         count=5,
         source_label="Director",
@@ -303,18 +317,20 @@ def test_compare_profiles_cardinality_changed():
     stats_1 = CardinalityStats(count=5, min=1, max=3, mean=2.0)
     stats_2 = CardinalityStats(count=5, min=2, max=6, mean=4.0)
     rtp_left = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="ACTED_IN",
         count=5,
         source_label="Person",
         target_label="Movie",
-        cardinality_stats=stats_1,
+        source_cardinality_stats=stats_1,
     )
     rtp_right = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="ACTED_IN",
         count=5,
         source_label="Person",
         target_label="Movie",
-        cardinality_stats=stats_2,
+        source_cardinality_stats=stats_2,
     )
     left = GraphProfile(
         source="left", rel_type_profiles={"Person:ACTED_IN:Movie": rtp_left}
@@ -656,6 +672,8 @@ def test_compare_profiles_no_error_severity_extended():
         source="c",
         rel_type_profiles={
             "Person:ACTED_IN:Movie": RelationshipTypeProfile(
+                source_cardinality_stats=None,
+                target_cardinality_stats=None,
                 rel_type="ACTED_IN",
                 count=5,
                 source_label="Person",
@@ -667,6 +685,8 @@ def test_compare_profiles_no_error_severity_extended():
         source="d",
         rel_type_profiles={
             "Director:DIRECTED:Film": RelationshipTypeProfile(
+                source_cardinality_stats=None,
+                target_cardinality_stats=None,
                 rel_type="DIRECTED",
                 count=2,
                 source_label="Director",
@@ -706,18 +726,24 @@ def test_compare_profiles_filmography_identical(
         },
         rel_type_profiles={
             "Person:ACTED_IN:Movie": RelationshipTypeProfile(
+                source_cardinality_stats=None,
+                target_cardinality_stats=None,
                 rel_type="ACTED_IN",
                 count=20,
                 source_label="Person",
                 target_label="Movie",
             ),
             "Person:LIVES_IN:City": RelationshipTypeProfile(
+                source_cardinality_stats=None,
+                target_cardinality_stats=None,
                 rel_type="LIVES_IN",
                 count=10,
                 source_label="Person",
                 target_label="City",
             ),
             "Person:DIRECTED:Movie": RelationshipTypeProfile(
+                source_cardinality_stats=None,
+                target_cardinality_stats=None,
                 rel_type="DIRECTED",
                 count=5,
                 source_label="Person",

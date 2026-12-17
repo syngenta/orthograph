@@ -23,10 +23,10 @@ from orthograph.comparison.views import GraphView
 from orthograph.diagnostics.classification import EntityType, Severity
 from orthograph.diagnostics.result import ValidationIssue
 from orthograph.graph_definition.models import (
+    CardinalitySpec,
     ConditionalCardinality,
     PropMatch,
     RelationshipModel,
-    representative_spec,
 )
 from orthograph.graph_definition.property_spec import TypeInfo
 from orthograph.graph_profile.models import (
@@ -791,29 +791,6 @@ class PropertyEnumValueRule:
             )
 
 
-def _conditional_sides(
-    rt_class: type[RelationshipModel],
-) -> list[tuple[ConditionalCardinality, str]]:
-    """Return ``(conditional_card, side)`` for **every** conditional directed side.
-
-    Mirrors the inspector's ``_conditional_sides`` (NetworkX reference): source
-    then target; undirected relationships are skipped (they are not partitioned).
-    A relationship type conditional on both endpoints yields two entries, each
-    enforced against its own per-side observed breakdown.  Returns an
-    empty list when no side is conditional.
-    """
-    if not rt_class.__directed__:
-        return []
-    sides: list[tuple[ConditionalCardinality, str]] = []
-    src_card = rt_class.source_cardinality()
-    if isinstance(src_card, ConditionalCardinality):
-        sides.append((src_card, "source"))
-    tgt_card = rt_class.target_cardinality()
-    if isinstance(tgt_card, ConditionalCardinality):
-        sides.append((tgt_card, "target"))
-    return sides
-
-
 def _declared_endpoint_map(match: PropMatch) -> dict[str, str | None]:
     """Stringified condition map for one endpoint of a declared rule.
 
@@ -826,16 +803,16 @@ def _declared_endpoint_map(match: PropMatch) -> dict[str, str | None]:
     return {k: str(v) for k, v in match.conditions.items()}
 
 
-def _degree_bounds(dist: BoundedDistribution | None) -> tuple[int, int | None]:
+def _degree_bounds(dist: BoundedDistribution | None) -> tuple[int | None, int | None]:
     """Return ``(min, max)`` degree from a partition distribution.
 
     An absent partition (``dist is None``) — a declared pair never observed —
-    counts as degree 0 (the missing-partition convention).  ``max`` is
-    ``None`` only when the backend supplied a ``min`` but no ``max``.
+    counts as degree 0 (the missing-partition convention). Measured missing
+    moments remain ``None`` rather than becoming fabricated zero degrees.
     """
     if dist is None:
         return 0, 0
-    observed_min = 0 if dist.min is None else int(dist.min)
+    observed_min = None if dist.min is None else int(dist.min)
     observed_max = None if dist.max is None else int(dist.max)
     return observed_min, observed_max
 
@@ -864,12 +841,10 @@ class CardinalityViolationRule:
     - when the side's breakdown is absent, falls back to
       ``CARDINALITY_UNVERIFIABLE`` (INFO) — never a false verdict (E40.7).
 
-    A relationship type conditional on **both** endpoints is enforced
-    independently per side , matching the in-memory per-side verdict.
-    This implements the cardinality rows of the comparison matrix.
-    The single-``kind`` first cut assumes one string-valued discriminator per
-    endpoint; multi-property / non-string discriminators are a guarded
-    follow-on.
+    Each directed side is enforced independently, including mixed constant and
+    conditional declarations. Insufficient required evidence emits side-identified
+    ``CARDINALITY_UNVERIFIABLE`` (INFO), possibly alongside a demonstrated ERROR.
+    Undirected declarations remain explicitly unverifiable.
     """
 
     key: str = "rel.cardinality"
@@ -883,48 +858,61 @@ class CardinalityViolationRule:
             and isinstance(rel_profile, RelationshipTypeProfile)
         ):
             return  # need both sides as proper types
-        if rel_profile.cardinality_stats is None:
-            return
-
         label: str = context.address
-        conditional_sides = _conditional_sides(rt_class)
-        if conditional_sides:
-            for card, side in conditional_sides:
-                yield from self._compare_conditional(label, rel_profile, card, side)
-        else:
-            yield from self._compare_constant(label, rt_class, rel_profile)
-
-    def _compare_constant(
-        self,
-        label: str,
-        rt_class: type[RelationshipModel],
-        rel_profile: RelationshipTypeProfile,
-    ) -> Iterable[ValidationIssue]:
-        """Check the observed aggregate distribution against the declared bound."""
-        stats = rel_profile.cardinality_stats
-        assert stats is not None  # __call__ guards on cardinality_stats presence
-        # E40.3: collapse a possibly-conditional value to a concrete spec
-        # (E40.7 tracks per-endpoint resolution).
-        src_card = representative_spec(rt_class.source_cardinality())
-
-        if stats.min is None:
+        if not rt_class.__directed__:
             yield ValidationIssue(
                 code="CARDINALITY_UNVERIFIABLE",
                 severity=Severity.INFO,
                 entity_type=EntityType.RELATIONSHIP,
                 entity_id=label,
                 message=(
-                    f"Relationship '{label}' has no observed min degree; "
+                    f"Relationship '{label}' is undirected; directed cardinality "
+                    "evidence cannot confirm its bounds"
+                ),
+                context={"side": "undirected"},
+            )
+            return
+        for card, side in (
+            (rt_class.source_cardinality(), "source"),
+            (rt_class.target_cardinality(), "target"),
+        ):
+            if isinstance(card, ConditionalCardinality):
+                yield from self._compare_conditional(label, rel_profile, card, side)
+            else:
+                yield from self._compare_constant(label, card, rel_profile, side)
+
+    def _compare_constant(
+        self,
+        label: str,
+        src_card: CardinalitySpec,
+        rel_profile: RelationshipTypeProfile,
+        side: str,
+    ) -> Iterable[ValidationIssue]:
+        """Check the observed aggregate distribution against the declared bound."""
+        stats = (
+            rel_profile.source_cardinality_stats
+            if side == "source"
+            else rel_profile.target_cardinality_stats
+        )
+        if stats is None:
+            yield ValidationIssue(
+                code="CARDINALITY_UNVERIFIABLE",
+                severity=Severity.INFO,
+                entity_type=EntityType.RELATIONSHIP,
+                entity_id=label,
+                message=(
+                    f"Relationship '{label}' has no observed {side} degree evidence; "
                     "cardinality bounds cannot be confirmed"
                 ),
+                context={"side": side},
             )
             return
 
         # E41.5: check the full bound (both min and max) so the live-DB aggregate
         # verdict matches the in-memory per-node verdict (which uses contains()).
-        observed_min = int(stats.min)
+        observed_min = None if stats.min is None else int(stats.min)
         observed_max = None if stats.max is None else int(stats.max)
-        breaches_min = not src_card.contains(observed_min)
+        breaches_min = observed_min is not None and not src_card.contains(observed_min)
         breaches_max = observed_max is not None and not src_card.contains(observed_max)
         if breaches_min or breaches_max:
             yield ValidationIssue(
@@ -933,16 +921,33 @@ class CardinalityViolationRule:
                 entity_type=EntityType.RELATIONSHIP,
                 entity_id=label,
                 message=(
-                    f"Relationship '{label}' has observed degrees "
+                    f"Relationship '{label}' has observed {side} degrees "
                     f"{observed_min}..{observed_max}, expected "
                     f"{src_card.notation}"
                 ),
                 context={
+                    "side": side,
                     "observed_min": observed_min,
                     "observed_max": stats.max,
                     "expected_min": src_card.min,
                     "expected_max": src_card.max,
                 },
+            )
+        if (
+            stats.count == 0
+            or (src_card.min > 0 and observed_min is None)
+            or (src_card.max is not None and observed_max is None)
+        ):
+            yield ValidationIssue(
+                code="CARDINALITY_UNVERIFIABLE",
+                severity=Severity.INFO,
+                entity_type=EntityType.RELATIONSHIP,
+                entity_id=label,
+                message=(
+                    f"Relationship '{label}' lacks required {side} degree evidence; "
+                    "bounds cannot be confirmed"
+                ),
+                context={"side": side},
             )
 
     def _compare_conditional(
@@ -975,6 +980,7 @@ class CardinalityViolationRule:
                     "but the profile carries no per-pair breakdown; bounds cannot "
                     "be confirmed (E40.7 fallback)"
                 ),
+                context={"side": side},
             )
             return
 
@@ -1004,7 +1010,7 @@ class CardinalityViolationRule:
         for partition, dist in partitions.items():
             counted_map = partition.source if side == "source" else partition.target
             if self._matches_any_rule(card, side, counted_map):
-                yield from self._check_matched(label, card, partition, dist)
+                yield from self._check_matched(label, card, partition, dist, side)
             else:
                 group_key = frozenset(counted_map.items())
                 unmatched_by_value.setdefault(group_key, []).append(
@@ -1012,7 +1018,7 @@ class CardinalityViolationRule:
                 )
 
         for group in unmatched_by_value.values():
-            yield from self._check_unmatched(label, card, group)
+            yield from self._check_unmatched(label, card, group, side)
 
     def _check_matched(
         self,
@@ -1020,13 +1026,14 @@ class CardinalityViolationRule:
         card: ConditionalCardinality,
         partition: PartitionKey,
         dist: BoundedDistribution | None,
+        side: str,
     ) -> Iterable[ValidationIssue]:
         """Check one rule-matched partition against its resolved per-pair bound."""
         observed_min, observed_max = _degree_bounds(dist)
         # The partition's name-bearing maps ARE the endpoint props; feed them to
         # resolve_for_pair directly (no name re-derivation, no value-only round-trip).
         spec = card.resolve_for_pair(partition.source, partition.target)
-        if not spec.contains(observed_min) or (
+        if (observed_min is not None and not spec.contains(observed_min)) or (
             observed_max is not None and not spec.contains(observed_max)
         ):
             yield ValidationIssue(
@@ -1035,13 +1042,14 @@ class CardinalityViolationRule:
                 entity_type=EntityType.RELATIONSHIP,
                 entity_id=label,
                 message=(
-                    f"Relationship '{label}' partition "
+                    f"Relationship '{label}' {side} partition "
                     f"(source={partition.source!r}, "
                     f"target={partition.target!r}) has observed degrees "
                     f"{observed_min}..{observed_max}, expected {spec.notation}"
                 ),
                 context={
                     "source": partition.source,
+                    "side": side,
                     "target": partition.target,
                     "observed_min": observed_min,
                     "observed_max": observed_max,
@@ -1050,8 +1058,49 @@ class CardinalityViolationRule:
                 },
             )
 
+        yield from self._missing_bounds(
+            label,
+            spec,
+            observed_min,
+            observed_max,
+            side,
+            evidence=(dist,),
+        )
+
+    @staticmethod
+    def _missing_bounds(
+        label: str,
+        spec: CardinalitySpec,
+        observed_min: int | None,
+        observed_max: int | None,
+        side: str,
+        *,
+        evidence: Iterable[BoundedDistribution | None],
+    ) -> Iterable[ValidationIssue]:
+        """Report missing required bounds or any observed empty partition evidence."""
+        if (
+            any(dist is not None and dist.count == 0 for dist in evidence)
+            or (spec.min > 0 and observed_min is None)
+            or (spec.max is not None and observed_max is None)
+        ):
+            yield ValidationIssue(
+                code="CARDINALITY_UNVERIFIABLE",
+                severity=Severity.INFO,
+                entity_type=EntityType.RELATIONSHIP,
+                entity_id=label,
+                message=(
+                    f"Relationship '{label}' lacks required {side} "
+                    "partition degree bounds"
+                ),
+                context={"side": side},
+            )
+
     def _check_unmatched(
-        self, label: str, card: ConditionalCardinality, group: list[_PartitionDegree]
+        self,
+        label: str,
+        card: ConditionalCardinality,
+        group: list[_PartitionDegree],
+        side: str,
     ) -> Iterable[ValidationIssue]:
         """Emit drift + default-floor for one unmatched counted-side value group.
 
@@ -1065,11 +1114,13 @@ class CardinalityViolationRule:
         """
         # The group shares one counted-side map; any member names the value pair.
         sample_partition = group[0].partition
-        total_min = 0
+        total_min: int | None = 0
         total_max: int | None = 0
         for _partition, dist in group:
             part_min, part_max = _degree_bounds(dist)
-            total_min += part_min
+            total_min = (
+                None if part_min is None or total_min is None else total_min + part_min
+            )
             if part_max is None or total_max is None:
                 total_max = None
             else:
@@ -1081,18 +1132,19 @@ class CardinalityViolationRule:
             entity_type=EntityType.RELATIONSHIP,
             entity_id=label,
             message=(
-                f"Relationship '{label}' partition "
+                f"Relationship '{label}' {side} partition "
                 f"(source={sample_partition.source!r}, "
                 f"target={sample_partition.target!r}) "
                 "matches no declared cardinality rule; the default bound applies"
             ),
             context={
                 "source": sample_partition.source,
+                "side": side,
                 "target": sample_partition.target,
             },
         )
         default = card.default
-        if not default.contains(total_min) or (
+        if (total_min is not None and not default.contains(total_min)) or (
             total_max is not None and not default.contains(total_max)
         ):
             yield ValidationIssue(
@@ -1101,7 +1153,7 @@ class CardinalityViolationRule:
                 entity_type=EntityType.RELATIONSHIP,
                 entity_id=label,
                 message=(
-                    f"Relationship '{label}' partition "
+                    f"Relationship '{label}' {side} partition "
                     f"(source={sample_partition.source!r}, "
                     f"target={sample_partition.target!r}) matches no rule and "
                     f"has total observed degrees {total_min}..{total_max}, violating "
@@ -1109,6 +1161,7 @@ class CardinalityViolationRule:
                 ),
                 context={
                     "source": sample_partition.source,
+                    "side": side,
                     "target": sample_partition.target,
                     "observed_min": total_min,
                     "observed_max": total_max,
@@ -1117,6 +1170,15 @@ class CardinalityViolationRule:
                     "default": True,
                 },
             )
+
+        yield from self._missing_bounds(
+            label,
+            default,
+            total_min,
+            total_max,
+            side,
+            evidence=(entry.stats for entry in group),
+        )
 
     @staticmethod
     def _matches_any_rule(

@@ -36,6 +36,7 @@ from orthograph.graph_profile.models import (
 from orthograph.graph_profile.queries.shared import (
     InspectCardinalityQuery,
     InspectEndpointLabelsQuery,
+    InspectIncomingCardinalityQuery,
     InspectSourcePartitionedCardinalityQuery,
     InspectTargetPartitionedCardinalityQuery,
     coerce_types,
@@ -980,6 +981,11 @@ def build_apoc_catalogue() -> QueryCatalogue:
         InspectEndpointLabelsQuery(identifiers={"rel_type": "_"})
     )
     _register_partitioned_cardinality(query_catalogue)
+    query_catalogue.register_read(
+        InspectIncomingCardinalityQuery(
+            identifiers={"label": "_", "rel_type": "_", "target_label": "_"}
+        )
+    )
     _register_present_counts(query_catalogue)
     _register_value_scan(query_catalogue)
     return query_catalogue
@@ -1006,6 +1012,11 @@ def build_cypher_catalogue() -> QueryCatalogue:
         InspectEndpointLabelsQuery(identifiers={"rel_type": "_"})
     )
     _register_partitioned_cardinality(query_catalogue)
+    query_catalogue.register_read(
+        InspectIncomingCardinalityQuery(
+            identifiers={"label": "_", "rel_type": "_", "target_label": "_"}
+        )
+    )
     _register_present_counts(query_catalogue)
     _register_cypher_value_histogram(query_catalogue)
     return query_catalogue
@@ -1039,6 +1050,11 @@ def build_schema_catalogue() -> QueryCatalogue:
         InspectEndpointLabelsQuery(identifiers={"rel_type": "_"})
     )
     _register_partitioned_cardinality(query_catalogue)
+    query_catalogue.register_read(
+        InspectIncomingCardinalityQuery(
+            identifiers={"label": "_", "rel_type": "_", "target_label": "_"}
+        )
+    )
     _register_present_counts(query_catalogue)
     _register_value_scan(query_catalogue)
     _register_cypher_value_histogram(query_catalogue)

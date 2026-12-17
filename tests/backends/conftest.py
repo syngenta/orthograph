@@ -29,6 +29,18 @@ def mock_execute_query(
     return (records, MagicMock(), keys)
 
 
+def without_incoming_evidence(effect: Callable[..., Any]) -> Callable[..., Any]:
+    """Keep outgoing-only mock fixtures honest about their unmeasured side."""
+
+    def execute(query: str, **kwargs: Any) -> Any:
+        """Return no incoming measurement while preserving other mock responses."""
+        if "WITH m, count(r) AS degree" in query:
+            return mock_execute_query([])
+        return effect(query, **kwargs)
+
+    return execute
+
+
 def ordered_side_effect_with_counts(
     ordered_responses: list[Any],
     *,

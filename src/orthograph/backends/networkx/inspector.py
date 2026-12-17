@@ -112,19 +112,22 @@ class NetworkxInspector(GraphInspector):
 
         Relationship identity is the endpoint triple, so two edges
         sharing a label but differing in either endpoint label form **distinct**
-        profiles; their ``count`` / ``cardinality_stats`` / ``property_profiles``
+        profiles; their ``count`` / degree statistics / ``property_profiles``
         are never blended.  Each group is keyed by ``str(RelTypeKey)``.  An edge
         whose source or target node carries no ``__label__`` cannot form a valid
         identity triple and is skipped with a warning (mirroring the
         missing-edge-label skip).
 
-        Each observed triple measures outgoing degree over every node carrying
-        its source label, including nodes with no matching edges. Instance and
+        Each observed triple measures outgoing and incoming degree over every node
+        carrying the respective endpoint label, including zero degrees. Instance and
         property counts still describe only the edges in that exact triple.
         """
         groups: dict[RelTypeKey, list[dict[str, Any]]] = defaultdict(list)
         # Track outgoing degree per (triple, source_node)
         outgoing: dict[RelTypeKey, dict[str, int]] = defaultdict(
+            lambda: defaultdict(int)
+        )
+        incoming: dict[RelTypeKey, dict[str, int]] = defaultdict(
             lambda: defaultdict(int)
         )
         # Endpoint records per triple for the conditional per-pair breakdown:
@@ -165,6 +168,7 @@ class NetworkxInspector(GraphInspector):
             )
             groups[key].append(dict(attrs))
             outgoing[key][src] += 1
+            incoming[key][tgt] += 1
             endpoints[key].append(
                 _EdgeEndpoints(src, tgt, dict(src_attrs), dict(tgt_attrs))
             )
@@ -182,12 +186,18 @@ class NetworkxInspector(GraphInspector):
                 key, endpoints.get(key, []), graph_definition
             )
             profiles[str(key)] = RelationshipTypeProfile(
+                target_cardinality_stats=_compute_cardinality(
+                    {
+                        target: incoming[key].get(target, 0)
+                        for target in sources_by_label[key.target_label]
+                    }
+                ),
                 rel_type=key.label,
                 count=len(edges),
                 source_label=key.source_label,
                 target_label=key.target_label,
                 property_profiles=prop_profiles,
-                cardinality_stats=cardinality,
+                source_cardinality_stats=cardinality,
                 source_partitioned_cardinality=source_partitioned,
                 target_partitioned_cardinality=target_partitioned,
             )
@@ -278,7 +288,7 @@ def _build_value_distribution(
 
 
 def _compute_cardinality(degree_map: dict[str, int]) -> CardinalityStats | None:
-    """Compute cardinality stats from a mapping of source_node -> degree."""
+    """Compute cardinality stats from a mapping of endpoint node to side degree."""
     if not degree_map:
         return None
     degrees = list(degree_map.values())

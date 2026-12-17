@@ -724,7 +724,8 @@ def test_apoc_catalogue_registered_names() -> None:
     # ADR-036: property-independent present-count queries (APOC count correction).
     assert "neo4j.inspect.node_present_count" in names
     assert "neo4j.inspect.rel_present_count" in names
-    assert len(names) == 18
+    assert len(names) == 19
+    assert "inspect.cardinality.incoming" in names
 
 
 def test_cypher_catalogue_registered_names() -> None:
@@ -753,7 +754,8 @@ def test_cypher_catalogue_registered_names() -> None:
     # (used by the inspector only on the APOC strategy).
     assert "neo4j.inspect.node_present_count" in names
     assert "neo4j.inspect.rel_present_count" in names
-    assert len(names) == 15
+    assert len(names) == 16
+    assert "inspect.cardinality.incoming" in names
 
 
 def test_schema_catalogue_registered_names() -> None:
@@ -789,7 +791,8 @@ def test_schema_catalogue_registered_names() -> None:
     # ADR-036: present-count queries registered for parity.
     assert "neo4j.inspect.node_present_count" in names
     assert "neo4j.inspect.rel_present_count" in names
-    assert len(names) == 21
+    assert len(names) == 22
+    assert "inspect.cardinality.incoming" in names
 
 
 def test_catalogue_all_reads_have_output_schema() -> None:

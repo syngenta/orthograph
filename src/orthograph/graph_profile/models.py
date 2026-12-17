@@ -243,7 +243,7 @@ class RelationshipTypeProfile(BaseModel):
     ``rel_type`` retains the bare label for display and grouping.
     """
 
-    model_config = {"frozen": True}
+    model_config = {"frozen": True, "extra": "forbid"}
 
     rel_type: str
     count: int
@@ -254,7 +254,18 @@ class RelationshipTypeProfile(BaseModel):
         description="The single target node label of this relationship shape."
     )
     property_profiles: dict[str, PropertyProfile] = Field(default_factory=dict)
-    cardinality_stats: CardinalityStats | None = None
+    source_cardinality_stats: CardinalityStats | None = Field(
+        description=(
+            "Outgoing degree over all source-label nodes, including zeros; "
+            "None when unavailable."
+        )
+    )
+    target_cardinality_stats: CardinalityStats | None = Field(
+        description=(
+            "Incoming degree over all target-label nodes, including zeros; "
+            "None when unavailable."
+        )
+    )
     source_partitioned_cardinality: list[PartitionedCardinalityRow] | None = Field(
         default=None,
         description=(

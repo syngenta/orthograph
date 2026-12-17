@@ -229,8 +229,8 @@ def profile_to_text(profile: GraphProfile) -> str:
             lines += _render_property_profiles(
                 rtp.property_profiles, header="    relationship_properties:"
             )
-        if rtp.cardinality_stats:
-            cs = rtp.cardinality_stats
+        if rtp.source_cardinality_stats:
+            cs = rtp.source_cardinality_stats
             mean_str = f"{cs.mean:.1f}" if cs.mean is not None else "n/a"
             lines.append(
                 f"    cardinality: min={cs.min}, max={cs.max}, "

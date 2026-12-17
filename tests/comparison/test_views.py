@@ -60,6 +60,8 @@ _GRAPH_PROFILE = GraphProfile(
     },
     rel_type_profiles={
         "Person:ACTED_IN:Movie": RelationshipTypeProfile(
+            source_cardinality_stats=None,
+            target_cardinality_stats=None,
             rel_type="ACTED_IN",
             count=5,
             source_label="Person",

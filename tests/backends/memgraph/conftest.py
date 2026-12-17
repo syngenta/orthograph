@@ -46,6 +46,17 @@ def zero_degree_relationship() -> RelationshipTypeProfile:
 
     def side_effect(query: str, **kwargs: Any) -> Any:
         """Supply independent instance counts and the exact-shape degree summary."""
+        if "WITH m, count(r) AS degree" in query:
+            return mock_execute_query(
+                [
+                    {
+                        "sample_size": 3,
+                        "min_degree": 0,
+                        "max_degree": 1,
+                        "avg_degree": 1 / 3,
+                    }
+                ]
+            )
         if "count(n) AS count" in query:
             return mock_execute_query([{"count": 2}], ["count"])
         if "count(r) AS count" in query:

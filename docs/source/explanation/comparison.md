@@ -92,6 +92,18 @@ not whether Pydantic has a default. Entity optionality and cardinality are uncha
 The rule set is injected into the engine as a list — adding a new check means
 adding a function to `rules.py`, not editing the engine.
 
+Directed cardinality is checked independently per side: source declarations use
+outgoing `source_cardinality_stats`, target declarations use incoming
+`target_cardinality_stats`. A conditional side instead uses its own partitioned
+breakdown. Constant/conditional mixtures do not gate one another. Findings include
+`context["side"]` and the exact triple address. Demonstrated breaches produce
+`CARDINALITY_VIOLATION` (ERROR); missing aggregates, empty evidence or unavailable
+required bounds produce `CARDINALITY_UNVERIFIABLE` (INFO). A partial distribution
+can demonstrate an ERROR and still need an INFO for an unmeasured required bound.
+Missing measured minima are never converted to zero. The existing absent declared
+partition degree-zero convention remains; conditional populations and default-floor
+semantics are not redesigned. Undirected declarations remain explicitly unverifiable.
+
 ### Step 4 — Diff rules (profile-to-profile and definition-to-definition)
 
 For the symmetric comparisons (`compare_profiles`, `compare_definitions`), the
@@ -106,6 +118,9 @@ Changing only input requiredness, a literal default or a default factory produce
 no drift finding. Profile↔profile type comparisons continue to compare observed
 types and are unchanged.
 
+Profile-to-profile cardinality drift remains **outgoing-only**; the field rename
+does not introduce incoming drift checks.
+
 ### Step 5 — Result assembly
 
 All issues are collected into a `ValidationResult`:
@@ -116,6 +131,11 @@ result.issues          # list[ValidationIssue]
 result.errors          # filtered to Severity.ERROR
 result.warnings        # filtered to Severity.WARNING
 ```
+
+`is_valid` means **no ERROR**, not that every declared cardinality was verified.
+Inspect INFO findings for `CARDINALITY_UNVERIFIABLE`; unavailable incoming
+evidence may leave `is_valid=True`. Legacy snapshots must be reprofiled for honest
+directional validation (see [migration](profiling.md)).
 
 Each `ValidationIssue` carries `code`, `message`, `severity`, `entity_type`,
 and `address` — the precise location in the address space where the divergence

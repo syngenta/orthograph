@@ -181,10 +181,10 @@ def _cardinality_issue_profile(
     right: RelationshipTypeProfile,
 ) -> ValidationIssue | None:
     """Return a CARDINALITY_CHANGED issue if stats differ, else None."""
-    if left.cardinality_stats is None or right.cardinality_stats is None:
+    if left.source_cardinality_stats is None or right.source_cardinality_stats is None:
         return None
-    l_stats = left.cardinality_stats
-    r_stats = right.cardinality_stats
+    l_stats = left.source_cardinality_stats
+    r_stats = right.source_cardinality_stats
     if l_stats.min == r_stats.min and l_stats.max == r_stats.max:
         return None
     return ValidationIssue(
@@ -642,8 +642,8 @@ class CardinalityChangedRule:
     Handles:
 
     - ``RelationshipTypeProfile`` ↔ ``RelationshipTypeProfile``: compare
-      ``cardinality_stats.min`` / ``max``; skips when either
-      ``cardinality_stats`` is ``None``.
+      ``source_cardinality_stats.min`` / ``max``; skips when either
+      ``source_cardinality_stats`` is ``None``. Incoming aggregate drift is excluded.
     - ``RelationshipModel`` subclass ↔ ``RelationshipModel`` subclass: compare
       ``__source_cardinality__``; skips when both are the default
       ``ZERO_OR_MORE``.

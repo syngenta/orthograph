@@ -247,8 +247,8 @@ def display_relationship_profiles(profile) -> None:
             print(f"  Direction: ({source_str}) -[:{label}]-> ({target_str})")
             print("-" * 80)
 
-            if rtp.cardinality_stats:
-                cs = rtp.cardinality_stats
+            if rtp.source_cardinality_stats:
+                cs = rtp.source_cardinality_stats
                 avg_str = f"{cs.mean:.2f}" if cs.mean is not None else "N/A"
                 degree_info = f"min={cs.min}, max={cs.max}, avg={avg_str}"
                 print(f"  Degree cardinality: {degree_info}")

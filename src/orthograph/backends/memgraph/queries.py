@@ -18,6 +18,7 @@ from orthograph.cypher.bindings import (
 from orthograph.graph_profile.queries.shared import (
     InspectCardinalityQuery,
     InspectEndpointLabelsQuery,
+    InspectIncomingCardinalityQuery,
     InspectSourcePartitionedCardinalityQuery,
     InspectTargetPartitionedCardinalityQuery,
     coerce_types,
@@ -473,6 +474,12 @@ class MemgraphCardinalityQuery(InspectCardinalityQuery):
     query_id = "memgraph.inspect.cardinality"
 
 
+class MemgraphIncomingCardinalityQuery(InspectIncomingCardinalityQuery):
+    """Incoming degree query under the Memgraph catalogue name."""
+
+    query_id = "memgraph.inspect.cardinality.incoming"
+
+
 class MemgraphEndpointLabelsQuery(InspectEndpointLabelsQuery):
     """Endpoint-labels query under the Memgraph catalogue name."""
 
@@ -540,6 +547,11 @@ def build_memgraph_catalogue() -> QueryCatalogue:
     )
     query_catalogue.register_read(
         MemgraphEndpointLabelsQuery(identifiers={"rel_type": "_"})
+    )
+    query_catalogue.register_read(
+        MemgraphIncomingCardinalityQuery(
+            identifiers={"label": "_", "rel_type": "_", "target_label": "_"}
+        )
     )
     query_catalogue.register_read(
         MemgraphSourcePartitionedCardinalityQuery(identifiers=_PARTITIONED_PLACEHOLDER)

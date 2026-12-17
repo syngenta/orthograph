@@ -179,6 +179,13 @@ the *type* is the contract check; the *count* is not.
 
 ### 7. Relationships: always the simple cardinality, partitioned as a deep dive
 
+> **Directional amendment (#54, pending breaking release).** The aggregate contract
+> now requires nullable `source_cardinality_stats: CardinalityStats | None` and
+> `target_cardinality_stats: CardinalityStats | None`. The retired `cardinality_stats`
+> key and missing new fields are rejected without compatibility shims. This amendment
+> supersedes historical single-aggregate descriptions below and the outgoing-only
+> enforcement limitation of #39, not its absent-shape policy.
+
 - **Always** gather the simple **label↔label** degree summary
   (`BoundedDistribution`) — today's aggregate, retained.
 - **Outgoing population amendment (#39):** for each observed
@@ -217,6 +224,16 @@ the *type* is the contract check; the *count* is not.
   > per endpoint; multi-property emission is the E54 follow-on (model unchanged).
 
 ### 8. The comparison contract (the full matrix)
+
+> **#54:** Directed source and target declarations are enforced independently,
+> including constant/conditional mixtures. Constants use their own outgoing/incoming
+> aggregates; conditionals use their own partition rows. Demonstrated breaches emit
+> side-identified `CARDINALITY_VIOLATION` ERROR at the exact triple. Insufficient
+> required evidence emits `CARDINALITY_UNVERIFIABLE` INFO, potentially alongside a
+> demonstrated breach. Missing measured bounds are not zero; declared-but-unobserved
+> conditional partitions retain the existing zero convention. Undirected declarations
+> remain explicitly unverifiable. `is_valid` is no ERROR, not complete verification.
+> Profile-to-profile degree drift remains outgoing-only.
 
 This ADR is the authority for **what enters each comparison**. E45 implements the
 node/property/constraint/value rows; E41 implements the cardinality rows.
@@ -461,6 +478,181 @@ corresponding `*_UNVERIFIABLE` (INFO), never a false verdict (§2).
   generated reference `.rst` files retain their existing ignore rule. Canonical
   notebooks are neither copied nor moved, and cleanup removes only the verified
   link, never its target.
+
+### Directional cardinality migration and audit (#54)
+
+For every observed exact triple, all source-label nodes contribute outgoing
+degrees and all target-label nodes contribute incoming degrees, including isolated
+nodes. Parallel edges count individually; directed self-loops contribute once per
+side, including equal endpoint labels. NetworkX, shared Cypher, every Neo4j
+strategy and Memgraph assemble the two populations independently. Counts and
+property statistics remain exact-shape edge measurements. Unavailable aggregates
+and moments remain `None`; returned zero-count evidence is not discarded.
+
+Reprofile original graphs before treating old archives as honest directional
+evidence. Renaming old outgoing data cannot recover missing zero-degree sources
+or incoming measurements. Approved notebook examples and JSON snapshots retain
+their authored outgoing values with explicit unavailable incoming evidence; they
+are mechanical migrations, not reprofiled graphs. Dict/JSON round trips retain
+both fields; retired payloads fail validation.
+
+Consumer audit: production models, inspectors/catalogues, comparison/diff rules,
+text rendering, approved fixtures, notebook helpers, JSON snapshots and approved
+tutorials use the directional contract. Drift and existing degree charts remain
+outgoing-only. Legacy-key mentions in rejection tests are intentional. Historical
+ADRs 009/029/030 and archived/other planning documents remain historical and were
+not edited outside approved scope; this amendment supersedes their aggregate
+contract. Maintainers must reconcile remaining historical references and audit
+external consumers/archives at merge time, explicitly identifying unmeasured data
+instead of silently inventing target evidence.
+
+Release note: **pending breaking release** — required nullable directional fields
+replace `cardinality_stats`; independent target enforcement can expose new ERRORs
+and INFO unverifiability. Maintainers must integrate the breaking change into the
+release/changelog and migration guidance before publication. No version bump,
+tag, release publication, conditional population/default-floor redesign, or
+optional absent-shape policy change is part of #54.
+
+### #54 mandatory design checkpoint (2026-12-17)
+
+After implementation and reviewer feedback, the maintainer explicitly answered
+**"Approve design checkpoint"**, approving the following directional contract:
+
+- Required nullable source and target cardinality statistics, with retired payloads
+  and omitted directional fields rejected rather than adapted.
+- Independent outgoing and incoming endpoint-node populations for each observed
+  exact relationship triple, including eligible zero-degree nodes.
+- Independent constant and conditional checks on both directed sides; unavailable
+  evidence is not fabricated. Declared-but-unobserved conditional partitions retain
+  their established zero convention; observed empty evidence is unverifiable.
+- Undirected cardinality remains explicitly unverifiable.
+
+This is the actual current design checkpoint approval, not a claim that earlier
+scope authorization satisfied it. The checkpoint occurred **after coding and
+review**, not before implementation; no pre-coding approval is asserted.
+Merge-time end-to-end review is still pending, including the consumer/archive and
+breaking-release cleanup described above. This approval does not close #54 or
+authorize a conditional-population/default-floor redesign.
+The approval is also recorded in the
+[issue checkpoint comment](https://github.com/syngenta/orthograph/issues/54#issuecomment-7816774169).
+
+### #54 verification evidence (2026-12-17)
+
+- Pristine fixed-base gate: all hooks passed; 2601 passed, 89 skipped, 3 xpassed.
+- Current source Python suite through `qa-tdd.ps1`: 2449 passed, 89 skipped,
+  3 xpassed. No live backend or UI notebook execution was enabled.
+- Historical full `qa-gate.ps1` passed all hooks (including Ruff and mypy), then reported
+  8 notebook-cell failures, 2640 passed, 89 skipped, 3 xpassed; coverage was
+  4668/4803 statements (97%). This is failed-gate coverage, not green-gate evidence.
+  Notebook kernels produced profiles lacking `source_cardinality_stats` and no
+  new directional INFO findings, unlike the source Python suite. Pytest's
+  `-o pythonpath=src` did not direct those independent kernels to current source.
+  Evidence: `C:/Users/u776341/.local/share/opencode/shell/f2cb94bb09817f13073690b0b9f5f19574c1ba19/sh_28513115d001jmarUwYaot0NAJ.out`.
+- Historical strict `qa-docs.ps1` likewise failed with 8 warnings from four notebook execution
+  failures. Evidence and invocation receipt:
+  `C:/Users/u776341/AppData/Local/Temp/opencode/qa-docs-e05963c76e5b400a9afb437562b59668/`.
+- Tech Lead approved a temporary process-scoped `PYTHONPATH` containing only
+  `C:/Users/u776341/.local/share/opencode/worktree/f2cb94/jolly-knight/src`,
+  restoring its prior value after each sanctioned QA invocation and guarded push.
+  Source selection resolved the stale-kernel behavior and exposed two genuine
+  example defects: omitted required directional fields in the introductory
+  notebook, and Case C's independent missing required `role` property evidence.
+  Both examples now explicitly reflect the contract without weakening checks.
+- Historical implementation full `qa-gate.ps1` against fixed base
+  `e26f0fff654293817043ce14cf6cde545f8f363c` passed all hooks and tests:
+  2648 passed, 89 skipped, 3 xpassed; coverage 4668/4803 statements (97%).
+  Evidence: `C:/Users/u776341/.local/share/opencode/shell/f2cb94bb09817f13073690b0b9f5f19574c1ba19/sh_2851aaa07001aIFlZv8F6I9BGn.out`.
+  Scratch receipt: `.tmp/qa/reaxys/t-a23bc8abebf24ae49f60dbc8ff215512.json`.
+- Historical implementation strict `qa-docs.ps1` succeeded with the same source selection.
+  Build log and invocation receipt:
+  `C:/Users/u776341/AppData/Local/Temp/opencode/qa-docs-95bb56e6e1474854bf63f99fa4e48563/`.
+- Historical failures remain preserved, but no longer describe the current gate.
+  No installation, environment discovery, persistent configuration, QA-wrapper
+  edits, test exclusions or live/UI notebook execution were introduced.
+
+### #54 historical reviewer-only rework pass 1 evidence (2026-12-17)
+
+- The pristine rework baseline with default `worksteal` scheduling failed with
+  31 notebook-cell failures, 2617 passed, 89 skipped and 3 xpassed. Dependent
+  notebook cells were split across workers, causing missing-name errors. Evidence
+  remains preserved at
+  `C:/Users/u776341/.local/share/opencode/shell/f2cb94bb09817f13073690b0b9f5f19574c1ba19/sh_28545fcf3001bej8WtQ7qtxpVv.out`.
+- With explicit Tech Lead approval, the unchanged-tree baseline was rerun through
+  `qa-baseline.ps1` with supported `PytestArgs @('-n','4','--dist','loadfile')`.
+  All hooks passed; 2648 passed, 89 skipped and 3 xpassed. The same supported
+  scheduling and temporary process-scoped absolute worktree-source `PYTHONPATH`
+  are used for focused tests, the full gate and guarded push, restoring the prior
+  path afterward. No test exclusion, script/configuration edit or environment
+  operation was used.
+- The observed-empty conditional regression failed on both source and target
+  before the fix, then passed on both. Declared-but-unobserved partitions retain
+  conventional degree zero. Matched observed rows with count zero now emit
+  `CARDINALITY_UNVERIFIABLE` INFO without inventing moments or changing unmatched
+  conditional population/default-floor semantics.
+- Focused comparison, NetworkX, Neo4j, Memgraph and shared-query tests passed:
+  425 passed. Independent breach/unverifiability and query-shape/materialization
+  checks are separated; backend-neutral mock evidence handling is shared at the
+  nearest common backend-test scope.
+- The full `qa-gate.ps1` against fixed base
+  `e26f0fff654293817043ce14cf6cde545f8f363c` passed all hooks and tests:
+  2681 passed, 89 skipped and 3 xpassed; coverage 4668/4803 statements (97%).
+  Evidence:
+  `C:/Users/u776341/.local/share/opencode/shell/f2cb94bb09817f13073690b0b9f5f19574c1ba19/sh_2854d66f00018ns9ITAp4NCMjU.out`.
+- PR #75 now uses `Refs #54` instead of automatic closure metadata. Merge-time
+  end-to-end review remains pending; no live backend or UI notebook execution was
+  enabled by this pass.
+
+### #54 historical reviewer-only rework pass 2 evidence (2026-12-17)
+
+- The clean pre-edit `qa-baseline.ps1` passed all hooks with 2681 passed,
+  89 skipped and 3 xpassed. Baseline, focused tests, full gate and guarded push
+  use supported `PytestArgs @('-n','4','--dist=loadfile')` and the approved
+  temporary process-scoped absolute worktree-source `PYTHONPATH`, restored after
+  each invocation. No test exclusions or environment/configuration changes apply.
+- Source and target unmatched `BoundedDistribution(count=0)` regressions failed
+  before the fix and passed afterward. Matched and grouped unmatched checks now
+  share the observed-empty evidence check. Mixed empty/nonempty groups remain
+  unverifiable even with supplied moments; fully nonempty groups retain their
+  existing default-bound behavior. No population, default-floor or absent-partition
+  policy was redesigned.
+- Public NetworkX incoming diagnostic and `is_valid` checks are separate focused
+  tests. The stray directional-aggregate explanation moved into its test docstring.
+  The two allowed test modules passed all 331 focused tests.
+- Rework pass 2 full `qa-gate.ps1` against fixed base
+  `e26f0fff654293817043ce14cf6cde545f8f363c` passed all hooks across 48 changed
+  paths: 2694 passed, 89 skipped and 3 xpassed; coverage 4669/4803 statements (97%).
+  Evidence:
+  `C:/Users/u776341/.local/share/opencode/shell/f2cb94bb09817f13073690b0b9f5f19574c1ba19/sh_2855912d9001D9wN5E4E9FCxtx.out`.
+  Scratch receipt: `.tmp/qa/reaxys/t-56844dabb7ce48bcbb1dcdd824d083f6.json`.
+- Earlier 2648/2681 gate counts above are historical, not current verification.
+  Strict documentation QA was not rerun in this narrow pass. Merge-time end-to-end
+  review remains pending; no live backend or UI notebook execution was enabled.
+
+### #54 current reviewer-only rework pass 3 evidence (2026-12-17)
+
+- The clean pre-edit `qa-baseline.ps1` passed all hooks with 2694 passed,
+  89 skipped and 3 xpassed. Evidence:
+  `C:/Users/u776341/.local/share/opencode/shell/f2cb94bb09817f13073690b0b9f5f19574c1ba19/sh_2856065a9001jI8RnrM0tMqStL.out`.
+- Only the two flagged comparison regressions changed. Endpoint diagnostic
+  attributes are separate parameterized cases with one logical assertion each;
+  the source-only constant regression supplies satisfied target evidence.
+  Source breach and target unverifiability coverage remain independently checked.
+  This is a green-to-green test refactor, not a production fix or a new red/green
+  behavior claim. The focused slices passed 4 and 1 cases respectively; comparison
+  and NetworkX inspector modules then passed all 334 tests (previously 331).
+- Full `qa-gate.ps1` against fixed base
+  `e26f0fff654293817043ce14cf6cde545f8f363c` passed all hooks across the same
+  48 changed paths: 2697 passed, 89 skipped and 3 xpassed; source coverage remains
+  4669/4803 statements (97%). Evidence:
+  `C:/Users/u776341/.local/share/opencode/shell/f2cb94bb09817f13073690b0b9f5f19574c1ba19/sh_285644f67001r5WJivpKxYvRfP.out`.
+  Scratch receipt: `.tmp/qa/reaxys/t-daa6f37736a240baa9b1953d170a143c.json`.
+- All invocations retain four workers, `--dist=loadfile`, and the approved
+  temporary absolute worktree-source `PYTHONPATH`, restored afterward. Native
+  `pwsh -File` gate/push invocations pass the unchanged configured pytest addopts
+  plus that scheduling through a single supported `-oaddopts` argument. No test
+  exclusions, production changes, QA-script/configuration edits or environment
+  operations were introduced. Strict docs were not rerun; merge-time end-to-end
+  review remains pending, with no live backend or UI notebook execution enabled.
 
 ### Trusted intersphinx documentation inputs (#38 follow-up)
 

@@ -7,11 +7,14 @@ Parallel to ``shared/filmography.py`` (which holds the *declared* side —
 All profiles use the current ``RelationshipTypeProfile`` API:
 - ``source_label: str`` / ``target_label: str``  (scalar, ADR-037)
 - Relationship-type keys are ``"source:LABEL:target"`` triples.
+- Both directional aggregate fields are required nullable. These manually authored
+  examples retain outgoing values; unavailable incoming evidence is explicit None.
+  They were not reprofiled and do not prove full directional satisfaction.
 
 Public names
 ------------
 FILMOGRAPHY_PROFILE
-    A complete, valid filmography profile that satisfies ``FILMOGRAPHY_MODEL``.
+    A filmography example with no demonstrated validation ERROR.
     Includes constraints, property completeness, cardinality stats with
     histogram, and value distributions.  Use as the "good" baseline.
 
@@ -141,6 +144,7 @@ FILMOGRAPHY_PROFILE = GraphProfile(
     },
     rel_type_profiles={
         "Person:ACTED_IN:Movie": RelationshipTypeProfile(
+            target_cardinality_stats=None,
             rel_type="ACTED_IN",
             count=253,
             source_label="Person",
@@ -154,7 +158,7 @@ FILMOGRAPHY_PROFILE = GraphProfile(
                     constraint_required=True,
                 ),
             },
-            cardinality_stats=CardinalityStats(
+            source_cardinality_stats=CardinalityStats(
                 count=120,
                 min=1.0,
                 max=8.0,
@@ -173,11 +177,12 @@ FILMOGRAPHY_PROFILE = GraphProfile(
             ),
         ),
         "Person:DIRECTED:Movie": RelationshipTypeProfile(
+            target_cardinality_stats=None,
             rel_type="DIRECTED",
             count=38,
             source_label="Person",
             target_label="Movie",
-            cardinality_stats=CardinalityStats(
+            source_cardinality_stats=CardinalityStats(
                 count=30,
                 min=1.0,
                 max=3.0,
@@ -186,6 +191,8 @@ FILMOGRAPHY_PROFILE = GraphProfile(
             ),
         ),
         "Person:LIVES_IN:City": RelationshipTypeProfile(
+            source_cardinality_stats=None,
+            target_cardinality_stats=None,
             rel_type="LIVES_IN",
             count=90,
             source_label="Person",
@@ -268,6 +275,7 @@ FILMOGRAPHY_PROFILE_INVALID = GraphProfile(
     },
     rel_type_profiles={
         "Person:ACTED_IN:Movie": RelationshipTypeProfile(
+            target_cardinality_stats=None,
             rel_type="ACTED_IN",
             count=40,
             source_label="Person",
@@ -280,7 +288,7 @@ FILMOGRAPHY_PROFILE_INVALID = GraphProfile(
                     observed_types=["Long"],  # wrong type
                 ),
             },
-            cardinality_stats=CardinalityStats(
+            source_cardinality_stats=CardinalityStats(
                 count=50,
                 min=0,
                 max=5,
@@ -335,11 +343,12 @@ FILMOGRAPHY_PROFILE_STAGING = GraphProfile(
     },
     rel_type_profiles={
         "Person:ACTED_IN:Movie": RelationshipTypeProfile(
+            target_cardinality_stats=None,
             rel_type="ACTED_IN",
             count=248,
             source_label="Person",
             target_label="Movie",
-            cardinality_stats=CardinalityStats(
+            source_cardinality_stats=CardinalityStats(
                 count=115,
                 min=2,
                 max=10,
@@ -347,6 +356,8 @@ FILMOGRAPHY_PROFILE_STAGING = GraphProfile(
             ),
         ),
         "Movie:IN_GENRE:Genre": RelationshipTypeProfile(
+            source_cardinality_stats=None,
+            target_cardinality_stats=None,
             rel_type="IN_GENRE",
             count=40,
             source_label="Movie",

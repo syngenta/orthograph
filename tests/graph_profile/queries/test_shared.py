@@ -18,6 +18,7 @@ from orthograph.graph_profile.models import (
 from orthograph.graph_profile.queries.shared import (
     InspectCardinalityQuery,
     InspectEndpointLabelsQuery,
+    InspectIncomingCardinalityQuery,
     InspectSourcePartitionedCardinalityQuery,
     InspectTargetPartitionedCardinalityQuery,
 )
@@ -92,7 +93,7 @@ def test_cardinality_zero_degree_networkx_fixture_parity(
     observed = (
         inspect_networkx(graph)
         .rel_type_profiles["Person:LIKES:Movie"]
-        .cardinality_stats
+        .source_cardinality_stats
     )
     materialized = _zero_degree_cardinality().materialize(
         {
@@ -111,6 +112,46 @@ def test_cardinality_database_variance_is_unavailable() -> None:
         {"sample_size": 2, "min_degree": 0, "max_degree": 1, "avg_degree": 0.5}
     )
     assert stats.variance is None
+
+
+def test_cardinality_null_aggregates_remain_unavailable() -> None:
+    """Null aggregate moments are not converted into zero or a float error."""
+    stats = _zero_degree_cardinality().materialize(
+        {"sample_size": 0, "min_degree": None, "max_degree": None, "avg_degree": None}
+    )
+    assert stats == CardinalityStats(count=0)
+
+
+def _incoming_cardinality_query() -> InspectIncomingCardinalityQuery:
+    """Build the shared incoming query for the Person-to-Movie shape."""
+    return InspectIncomingCardinalityQuery(
+        identifiers={"label": "Person", "rel_type": "ACTED_IN", "target_label": "Movie"}
+    )
+
+
+def test_incoming_cardinality_query_anchors_exact_shape() -> None:
+    """The optional exact-triple match starts from all eligible target nodes."""
+    cypher, _ = _incoming_cardinality_query().build(_no_params())
+    assert "MATCH (m:`Movie`) OPTIONAL MATCH (n:`Person`)-[r:`ACTED_IN`]->(m)" in cypher
+
+
+def test_incoming_cardinality_query_groups_relationships_by_target() -> None:
+    """Each target's incoming degree counts relationships, including parallel edges."""
+    cypher, _ = _incoming_cardinality_query().build(_no_params())
+    assert "WITH m, count(r) AS degree" in cypher
+
+
+def test_incoming_cardinality_query_counts_target_population() -> None:
+    """The sample size counts target nodes rather than relationships or sources."""
+    cypher, _ = _incoming_cardinality_query().build(_no_params())
+    assert "count(m) AS sample_size" in cypher
+
+
+def test_incoming_cardinality_query_materializes_zero_degree_summary() -> None:
+    """Incoming query materialization preserves measured zero-degree targets."""
+    assert _incoming_cardinality_query().materialize(
+        {"sample_size": 2, "min_degree": 0, "max_degree": 2, "avg_degree": 1.0}
+    ) == CardinalityStats(count=2, min=0, max=2, mean=1)
 
 
 def test_cardinality_injected_label_raises() -> None:

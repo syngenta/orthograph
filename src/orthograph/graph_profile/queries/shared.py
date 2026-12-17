@@ -77,8 +77,21 @@ class InspectCardinalityQuery(TypedCypherReadQueryModel[NoParams, CardinalitySta
             count=raw["sample_size"],
             min=raw["min_degree"],
             max=raw["max_degree"],
-            mean=float(raw["avg_degree"]),
+            mean=None if raw["avg_degree"] is None else float(raw["avg_degree"]),
         )
+
+
+class InspectIncomingCardinalityQuery(InspectCardinalityQuery):
+    """Incoming degree over every target-label node for one exact shape."""
+
+    query_id = "inspect.cardinality.incoming"
+    cypher_template = (
+        "MATCH (m:`<<target_label>>`)"
+        " OPTIONAL MATCH (n:`<<label>>`)-[r:`<<rel_type>>`]->(m)"
+        " WITH m, count(r) AS degree"
+        " RETURN min(degree) AS min_degree, max(degree) AS max_degree,"
+        " avg(degree) AS avg_degree, count(m) AS sample_size"
+    )
 
 
 class InspectEndpointLabelsQuery(
@@ -154,7 +167,7 @@ def _materialize_partitioned_row(
             count=raw["sample_size"],
             min=raw["min_degree"],
             max=raw["max_degree"],
-            mean=float(raw["avg_degree"]),
+            mean=None if raw["avg_degree"] is None else float(raw["avg_degree"]),
         ),
     )
 

@@ -26,7 +26,7 @@ from orthograph.graph_profile.models import (
     PartitionKey,
     RelationshipTypeProfile,
 )
-from tests.backends.conftest import mock_execute_query
+from tests.backends.conftest import mock_execute_query, without_incoming_evidence
 from tests.fixtures.conftest import ActedIn, Movie, Person
 
 
@@ -83,7 +83,7 @@ def test_neo4j_detect_strategy_schema() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
     inspector = Neo4jInspector()
     assert inspector._detect_strategy(driver) is Neo4jInspectionStrategy.SCHEMA
 
@@ -115,7 +115,7 @@ def test_neo4j_detect_strategy_cypher() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
     inspector = Neo4jInspector()
     assert inspector._detect_strategy(driver) is Neo4jInspectionStrategy.CYPHER
 
@@ -297,7 +297,7 @@ def test_schema_strategy_merges_counts_and_types() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector().inspect(driver)
 
@@ -355,7 +355,7 @@ def test_schema_strategy_scan_only_property_keeps_empty_types() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector().inspect(driver)
     person = profile.node_type_profiles["Person"]
@@ -416,7 +416,7 @@ def test_apoc_strategy_regression_lock() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector().inspect(driver)
     name = profile.node_type_profiles["Person"].property_profiles["name"]
@@ -503,7 +503,7 @@ def _apoc_count_correction_driver(
             )
         return next(ordered_iter)
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
     return driver
 
 
@@ -514,11 +514,20 @@ def test_neo4j_zero_degree_preserves_relationship_count(
     assert zero_degree_relationship.count == 1
 
 
+def test_neo4j_incoming_evidence_is_independent(
+    zero_degree_relationship: RelationshipTypeProfile,
+) -> None:
+    """Incoming evidence uses its own population rather than the outgoing summary."""
+    assert zero_degree_relationship.target_cardinality_stats == CardinalityStats(
+        count=3, min=0, max=1, mean=1 / 3
+    )
+
+
 def test_neo4j_zero_degree_cardinality_fixture_assembly(
     zero_degree_relationship: RelationshipTypeProfile,
 ) -> None:
     """Neo4j preserves the shared zero-degree summary without inventing variance."""
-    assert zero_degree_relationship.cardinality_stats == CardinalityStats(
+    assert zero_degree_relationship.source_cardinality_stats == CardinalityStats(
         count=2, min=0, max=1, mean=0.5, variance=None
     )
 
@@ -650,7 +659,7 @@ def test_apoc_null_property_row_is_skipped() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector().inspect(driver)
     # The label exists but has no properties (sentinel skipped, no error).
@@ -757,7 +766,7 @@ def test_neo4j_inspect_labels() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     inspector = Neo4jInspector()
     profile = inspector.inspect(driver)
@@ -909,7 +918,7 @@ def test_neo4j_inspect_produces_profile() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     inspector = Neo4jInspector()
     profile = inspector.inspect(driver)
@@ -939,8 +948,8 @@ def test_neo4j_inspect_produces_profile() -> None:
     # Check rel profile (triple key, E50.5)
     acted_in = profile.rel_type_profiles["Person:ACTED_IN:Movie"]
     assert "role" in acted_in.property_profiles
-    assert acted_in.cardinality_stats is not None
-    assert acted_in.cardinality_stats.count == 50
+    assert acted_in.source_cardinality_stats is not None
+    assert acted_in.source_cardinality_stats.count == 50
     # No relationship constraint → inspected, none found.
     assert acted_in.property_profiles["role"].constraint_required is False
 
@@ -1001,7 +1010,7 @@ def test_neo4j_value_distribution_is_none() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector(strategy=Neo4jInspectionStrategy.APOC).inspect(driver)
     name = profile.node_type_profiles["Person"].property_profiles["name"]
@@ -1177,7 +1186,7 @@ def test_neo4j_partitioned_cardinality_assembles_expected_partitions() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector().inspect(driver, graph_definition=gd)
     # E50.5: rel_type_profiles are keyed by identity triple (ADR-037).
@@ -1318,7 +1327,7 @@ def test_neo4j_partitioned_cardinality_multi_property_source() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector().inspect(driver, graph_definition=gd)
     produces = profile.rel_type_profiles["Producer:PRODUCES:Artifact"]
@@ -1433,7 +1442,7 @@ def test_neo4j_partitioned_cardinality_zero_degree_rows_suppressed() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector().inspect(driver, graph_definition=gd)
     # E50.5: rel_type_profiles are keyed by identity triple (ADR-037).
@@ -1519,7 +1528,7 @@ def test_neo4j_partitioned_cardinality_constant_type_is_none() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector().inspect(driver, graph_definition=gd)
     # E50.5: rel_type_profiles are keyed by identity triple (ADR-037).
@@ -1528,7 +1537,7 @@ def test_neo4j_partitioned_cardinality_constant_type_is_none() -> None:
     assert acted_in.source_partitioned_cardinality is None
     assert acted_in.target_partitioned_cardinality is None
     # Aggregate still populated.
-    assert acted_in.cardinality_stats is not None
+    assert acted_in.source_cardinality_stats is not None
 
 
 def test_neo4j_partitioned_cardinality_no_definition_is_none() -> None:
@@ -1577,7 +1586,7 @@ def test_neo4j_partitioned_cardinality_no_definition_is_none() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     # inspect() without graph_definition
     profile = Neo4jInspector().inspect(driver)
@@ -1690,7 +1699,7 @@ def test_neo4j_partitioned_cardinality_parity_with_networkx() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     neo4j_profile = Neo4jInspector().inspect(driver, graph_definition=gd)
     # E50.5: rel_type_profiles are keyed by identity triple (ADR-037).
@@ -1869,7 +1878,7 @@ def test_neo4j_partitioned_cardinality_both_sides_parity_with_networkx() -> None
             )
         raise AssertionError(f"Unrecognised partitioned query Cypher: {cypher!r}")
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     db_profile = Neo4jInspector().inspect(driver, graph_definition=gd)
     # E50.5: rel_type_profiles are keyed by identity triple (ADR-037).
@@ -1970,7 +1979,7 @@ def test_neo4j_validate_database_forwards_graph_definition() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     from orthograph.backends.neo4j.inspector import validate_database as neo4j_validate
 
@@ -2121,7 +2130,7 @@ def test_neo4j_unprocessable_first_side_falls_through_to_processable_second() ->
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector().inspect(driver, graph_definition=gd)
     # E50.5: rel_type_profiles are keyed by identity triple (ADR-037).
@@ -2252,7 +2261,7 @@ def test_neo4j_partitioned_cardinality_one_sided_renders_null_and_populates() ->
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector().inspect(driver, graph_definition=gd)
     is_input = profile.rel_type_profiles["Sample:IS_INPUT:Operation"]
@@ -2332,7 +2341,7 @@ def test_value_scan_skipped_when_top_n_is_none() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     # Default (no value_counts_top_n) — no extra queries.
     profile = Neo4jInspector(strategy=Neo4jInspectionStrategy.APOC).inspect(driver)
@@ -2427,7 +2436,7 @@ def test_node_type_counts_populated_with_apoc() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector(
         strategy=Neo4jInspectionStrategy.APOC, value_counts_top_n=10
@@ -2494,7 +2503,7 @@ def test_value_scan_empty_type_rows_preserves_fallback_present_count() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector(
         strategy=Neo4jInspectionStrategy.APOC, value_counts_top_n=10
@@ -2581,7 +2590,7 @@ def test_rel_type_counts_populated_with_apoc() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector(
         strategy=Neo4jInspectionStrategy.APOC, value_counts_top_n=10
@@ -2648,7 +2657,7 @@ def test_reconciliation_invariant_holds() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector(
         strategy=Neo4jInspectionStrategy.APOC, value_counts_top_n=20
@@ -2716,7 +2725,7 @@ def test_observed_type_counts_subset_of_observed_types() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector(
         strategy=Neo4jInspectionStrategy.APOC, value_counts_top_n=10
@@ -2785,7 +2794,7 @@ def test_cypher_strategy_scalar_histogram_fallback_no_type_counts() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector(
         strategy=Neo4jInspectionStrategy.CYPHER, value_counts_top_n=10
@@ -2845,7 +2854,7 @@ def test_cypher_strategy_list_property_yields_no_histogram() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector(
         strategy=Neo4jInspectionStrategy.CYPHER, value_counts_top_n=10
@@ -2896,7 +2905,7 @@ def test_cypher_strategy_list_property_does_not_crash_via_real_query() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     Neo4jInspector(
         strategy=Neo4jInspectionStrategy.CYPHER, value_counts_top_n=10
@@ -2980,7 +2989,7 @@ def test_schema_strategy_without_apoc_scalar_histogram_fallback() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector(
         strategy=Neo4jInspectionStrategy.SCHEMA, value_counts_top_n=10
@@ -3056,7 +3065,7 @@ def test_histogram_truncates_correctly() -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     profile = Neo4jInspector(
         strategy=Neo4jInspectionStrategy.APOC, value_counts_top_n=3
@@ -3192,7 +3201,7 @@ def test_neo4j_validate_database(graph_definition: GraphDefinition) -> None:
         call_count += 1
         return result
 
-    driver.execute_query.side_effect = side_effect
+    driver.execute_query.side_effect = without_incoming_evidence(side_effect)
 
     result = validate_database(driver, graph_definition)
     assert result.is_valid, [str(e) for e in result.errors]
