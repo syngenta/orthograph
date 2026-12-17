@@ -26,7 +26,6 @@ from orthograph.graph_definition.models import (
     ConditionalCardinality,
     PropMatch,
     RelationshipModel,
-    representative_spec,
 )
 from orthograph.graph_definition.property_spec import TypeInfo
 from orthograph.graph_profile.models import (
@@ -826,7 +825,7 @@ def _declared_endpoint_map(match: PropMatch) -> dict[str, str | None]:
     return {k: str(v) for k, v in match.conditions.items()}
 
 
-def _degree_bounds(dist: BoundedDistribution | None) -> tuple[int, int | None]:
+def _degree_bounds(dist: BoundedDistribution | None) -> tuple[int | None, int | None]:
     """Return ``(min, max)`` degree from a partition distribution.
 
     An absent partition (``dist is None``) — a declared pair never observed —
@@ -835,7 +834,7 @@ def _degree_bounds(dist: BoundedDistribution | None) -> tuple[int, int | None]:
     """
     if dist is None:
         return 0, 0
-    observed_min = 0 if dist.min is None else int(dist.min)
+    observed_min = None if dist.min is None else int(dist.min)
     observed_max = None if dist.max is None else int(dist.max)
     return observed_min, observed_max
 
@@ -992,6 +991,7 @@ class CardinalityViolationRule:
                     "but the profile carries no per-pair breakdown; bounds cannot "
                     "be confirmed (E40.7 fallback)"
                 ),
+                context={"side": side},
             )
             return
 
@@ -1021,7 +1021,7 @@ class CardinalityViolationRule:
         for partition, dist in partitions.items():
             counted_map = partition.source if side == "source" else partition.target
             if self._matches_any_rule(card, side, counted_map):
-                yield from self._check_matched(label, card, partition, dist)
+                yield from self._check_matched(label, card, partition, dist, side)
             else:
                 group_key = frozenset(counted_map.items())
                 unmatched_by_value.setdefault(group_key, []).append(
@@ -1029,7 +1029,7 @@ class CardinalityViolationRule:
                 )
 
         for group in unmatched_by_value.values():
-            yield from self._check_unmatched(label, card, group)
+            yield from self._check_unmatched(label, card, group, side)
 
     def _check_matched(
         self,
@@ -1037,13 +1037,14 @@ class CardinalityViolationRule:
         card: ConditionalCardinality,
         partition: PartitionKey,
         dist: BoundedDistribution | None,
+        side: str,
     ) -> Iterable[ValidationIssue]:
         """Check one rule-matched partition against its resolved per-pair bound."""
         observed_min, observed_max = _degree_bounds(dist)
         # The partition's name-bearing maps ARE the endpoint props; feed them to
         # resolve_for_pair directly (no name re-derivation, no value-only round-trip).
         spec = card.resolve_for_pair(partition.source, partition.target)
-        if not spec.contains(observed_min) or (
+        if (observed_min is not None and not spec.contains(observed_min)) or (
             observed_max is not None and not spec.contains(observed_max)
         ):
             yield ValidationIssue(
@@ -1052,13 +1053,14 @@ class CardinalityViolationRule:
                 entity_type=EntityType.RELATIONSHIP,
                 entity_id=label,
                 message=(
-                    f"Relationship '{label}' partition "
+                    f"Relationship '{label}' {side} partition "
                     f"(source={partition.source!r}, "
                     f"target={partition.target!r}) has observed degrees "
                     f"{observed_min}..{observed_max}, expected {spec.notation}"
                 ),
                 context={
                     "source": partition.source,
+                    "side": side,
                     "target": partition.target,
                     "observed_min": observed_min,
                     "observed_max": observed_max,
@@ -1067,8 +1069,25 @@ class CardinalityViolationRule:
                 },
             )
 
+        yield from self._missing_bounds(label, spec, observed_min, observed_max, side)
+
+    @staticmethod
+    def _missing_bounds(
+        label: str, spec: CardinalitySpec, observed_min: int | None,
+        observed_max: int | None, side: str,
+    ) -> Iterable[ValidationIssue]:
+        if (spec.min > 0 and observed_min is None) or (
+            spec.max is not None and observed_max is None
+        ):
+            yield ValidationIssue(
+                code="CARDINALITY_UNVERIFIABLE", severity=Severity.INFO,
+                entity_type=EntityType.RELATIONSHIP, entity_id=label,
+                message=f"Relationship '{label}' lacks required {side} partition degree bounds",
+                context={"side": side},
+            )
+
     def _check_unmatched(
-        self, label: str, card: ConditionalCardinality, group: list[_PartitionDegree]
+        self, label: str, card: ConditionalCardinality, group: list[_PartitionDegree], side: str
     ) -> Iterable[ValidationIssue]:
         """Emit drift + default-floor for one unmatched counted-side value group.
 
@@ -1082,11 +1101,11 @@ class CardinalityViolationRule:
         """
         # The group shares one counted-side map; any member names the value pair.
         sample_partition = group[0].partition
-        total_min = 0
+        total_min: int | None = 0
         total_max: int | None = 0
         for _partition, dist in group:
             part_min, part_max = _degree_bounds(dist)
-            total_min += part_min
+            total_min = None if part_min is None or total_min is None else total_min + part_min
             if part_max is None or total_max is None:
                 total_max = None
             else:
@@ -1098,18 +1117,19 @@ class CardinalityViolationRule:
             entity_type=EntityType.RELATIONSHIP,
             entity_id=label,
             message=(
-                f"Relationship '{label}' partition "
+                f"Relationship '{label}' {side} partition "
                 f"(source={sample_partition.source!r}, "
                 f"target={sample_partition.target!r}) "
                 "matches no declared cardinality rule; the default bound applies"
             ),
             context={
                 "source": sample_partition.source,
+                "side": side,
                 "target": sample_partition.target,
             },
         )
         default = card.default
-        if not default.contains(total_min) or (
+        if (total_min is not None and not default.contains(total_min)) or (
             total_max is not None and not default.contains(total_max)
         ):
             yield ValidationIssue(
@@ -1118,7 +1138,7 @@ class CardinalityViolationRule:
                 entity_type=EntityType.RELATIONSHIP,
                 entity_id=label,
                 message=(
-                    f"Relationship '{label}' partition "
+                    f"Relationship '{label}' {side} partition "
                     f"(source={sample_partition.source!r}, "
                     f"target={sample_partition.target!r}) matches no rule and "
                     f"has total observed degrees {total_min}..{total_max}, violating "
@@ -1126,6 +1146,7 @@ class CardinalityViolationRule:
                 ),
                 context={
                     "source": sample_partition.source,
+                    "side": side,
                     "target": sample_partition.target,
                     "observed_min": total_min,
                     "observed_max": total_max,
@@ -1134,6 +1155,8 @@ class CardinalityViolationRule:
                     "default": True,
                 },
             )
+
+        yield from self._missing_bounds(label, default, total_min, total_max, side)
 
     @staticmethod
     def _matches_any_rule(

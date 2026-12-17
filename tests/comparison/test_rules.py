@@ -1009,6 +1009,33 @@ def test_incoming_constant_violation_never_gated_by_outgoing(
     assert violations[0].context["side"] == "target"
 
 
+@pytest.mark.parametrize("side", ["source", "target"])
+def test_conditional_partial_evidence_never_fabricates_zero(side: str) -> None:
+    card = ConditionalCardinality(
+        rules=[ConditionalRule(
+            source=PropMatch(conditions={"kind": "actor"}), target=PropMatch(),
+            spec=CardinalitySpec(min=1, max=1),
+        )], default=CardinalitySpec(min=0),
+    )
+    class Partial(_ActedIn):
+        __source_cardinality__ = card if side == "source" else CardinalitySpec(min=0)
+        __target_cardinality__ = card if side == "target" else CardinalitySpec(min=0)
+
+    profile = RelationshipTypeProfile(
+        rel_type="ACTED_IN", count=1, source_label="Person", target_label="Movie",
+        source_cardinality_stats=None, target_cardinality_stats=None,
+        **{f"{side}_partitioned_cardinality": [PartitionedCardinalityRow(
+            key=PartitionKey(source={"kind": "actor"}, target={}),
+            stats=BoundedDistribution(count=1, max=1),
+        )]},
+    )
+    issues = list(CardinalityViolationRule()(
+        _ctx(address="Person:ACTED_IN:Movie", left=Partial, right=profile)
+    ))
+    assert not any(i.code == "CARDINALITY_VIOLATION" for i in issues)
+    assert any(i.code == "CARDINALITY_UNVERIFIABLE" and i.context.get("side") == side for i in issues)
+
+
 def test_cardinality_violation_rule_code_and_severity():
     rule = CardinalityViolationRule()
     # _ActedIn has source_cardinality ONE_OR_MORE (min=1); min=0 violates
