@@ -12,10 +12,12 @@ Coverage per spec:
 """
 
 from typing import Any, Optional
+from enum import Enum, IntEnum, StrEnum
 
 import pytest
 
 from orthograph.comparison.engine import compare_definitions, compare_profiles
+from orthograph.compare import definitions
 from orthograph.diagnostics.classification import Severity
 from orthograph.graph_definition.graph_definition import GraphDefinition
 from orthograph.graph_definition.models import (
@@ -29,6 +31,49 @@ from orthograph.graph_profile.models import (
     PropertyProfile,
     RelationshipTypeProfile,
 )
+
+
+@pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
+@pytest.mark.parametrize("kind", ["enum", "str_enum", "int_enum", "strenum"])
+@pytest.mark.parametrize("change", ["none", "default", "nullable", "kind", "value", "member", "order", "alias", "name"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_public_enum_definition_comparison(
+    base: type[NodeModel] | type[RelationshipModel], kind: str, change: str, reverse: bool,
+) -> None:
+    """Native Enum structures compare without class identity or default drift."""
+    members = [("READY", 1), ("ALIAS", 1), ("DONE", 2)] if kind == "int_enum" else [("READY", "ready"), ("ALIAS", "ready"), ("DONE", "done")]
+    graphs = []
+    for right in (False, True):
+        current = list(members)
+        name = "Status"
+        current_kind = kind
+        if right:
+            if change == "value":
+                current[-1] = ("DONE", 3 if kind == "int_enum" else "other")
+            elif change == "member":
+                current[-1] = ("OTHER", current[-1][1])
+            elif change == "order":
+                current.reverse()
+            elif change == "alias":
+                current.pop(1)
+            elif change == "name":
+                name = "Other"
+            elif change == "kind":
+                current_kind = "enum" if kind != "enum" else "str_enum"
+        enum_type = Enum(name, current, type=str) if current_kind == "str_enum" else {"enum": Enum, "int_enum": IntEnum, "strenum": StrEnum}[current_kind](name, current)
+        entity = type("Item", (base,), {
+            "__label__": "Item", "__source_label__": "Endpoint", "__target_label__": "Endpoint",
+            "__annotations__": {"value": enum_type | None if right and change == "nullable" else enum_type},
+            "value": "outside" if right and change == "default" else ...,
+        })
+
+        class Endpoint(NodeModel):
+            __label__ = "Endpoint"
+
+        graphs.append(GraphDefinition(name="Enums", node_types=[entity] if base is NodeModel else [Endpoint], relationship_types=[entity] if base is RelationshipModel else []))
+    if reverse:
+        graphs.reverse()
+    assert [issue.code for issue in definitions(*graphs).issues] == ([] if change in {"none", "default"} else ["PROPERTY_TYPE_CHANGED"])
 
 
 @pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
