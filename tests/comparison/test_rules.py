@@ -986,6 +986,29 @@ def test_endpoint_mismatch_reclassifies_to_presence_findings():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("incoming", [0, 2])
+@pytest.mark.parametrize("outgoing", [None, CardinalityStats(count=2, min=1, max=1)])
+def test_incoming_constant_violation_never_gated_by_outgoing(
+    incoming: int, outgoing: CardinalityStats | None
+) -> None:
+    class IncomingOne(_ActedIn):
+        __target_cardinality__ = CardinalitySpec(min=1, max=1)
+
+    profile = RelationshipTypeProfile(
+        rel_type="ACTED_IN", count=2, source_label="Person", target_label="Movie",
+        source_cardinality_stats=outgoing,
+        target_cardinality_stats=CardinalityStats(count=2, min=incoming, max=incoming),
+    )
+    issues = list(CardinalityViolationRule()(
+        _ctx(address="Person:ACTED_IN:Movie", left=IncomingOne, right=profile)
+    ))
+    violations = [issue for issue in issues if issue.code == "CARDINALITY_VIOLATION"]
+    assert len(violations) == 1
+    assert violations[0].severity == Severity.ERROR
+    assert violations[0].entity_id == "Person:ACTED_IN:Movie"
+    assert violations[0].context["side"] == "target"
+
+
 def test_cardinality_violation_rule_code_and_severity():
     rule = CardinalityViolationRule()
     # _ActedIn has source_cardinality ONE_OR_MORE (min=1); min=0 violates

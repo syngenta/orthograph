@@ -883,48 +883,55 @@ class CardinalityViolationRule:
             and isinstance(rel_profile, RelationshipTypeProfile)
         ):
             return  # need both sides as proper types
-        if rel_profile.source_cardinality_stats is None:
-            return
-
         label: str = context.address
-        conditional_sides = _conditional_sides(rt_class)
-        if conditional_sides:
-            for card, side in conditional_sides:
+        if not rt_class.__directed__:
+            yield ValidationIssue(
+                code="CARDINALITY_UNVERIFIABLE", severity=Severity.INFO,
+                entity_type=EntityType.RELATIONSHIP, entity_id=label,
+                message=f"Relationship '{label}' is undirected; directed cardinality evidence cannot confirm its bounds",
+                context={"side": "undirected"},
+            )
+            return
+        for card, side in (
+            (rt_class.source_cardinality(), "source"),
+            (rt_class.target_cardinality(), "target"),
+        ):
+            if isinstance(card, ConditionalCardinality):
                 yield from self._compare_conditional(label, rel_profile, card, side)
-        else:
-            yield from self._compare_constant(label, rt_class, rel_profile)
+            else:
+                yield from self._compare_constant(label, card, rel_profile, side)
 
     def _compare_constant(
         self,
         label: str,
-        rt_class: type[RelationshipModel],
+        src_card: CardinalitySpec,
         rel_profile: RelationshipTypeProfile,
+        side: str,
     ) -> Iterable[ValidationIssue]:
         """Check the observed aggregate distribution against the declared bound."""
-        stats = rel_profile.source_cardinality_stats
-        assert stats is not None
-        # E40.3: collapse a possibly-conditional value to a concrete spec
-        # (E40.7 tracks per-endpoint resolution).
-        src_card = representative_spec(rt_class.source_cardinality())
-
-        if stats.min is None:
+        stats = (
+            rel_profile.source_cardinality_stats if side == "source"
+            else rel_profile.target_cardinality_stats
+        )
+        if stats is None:
             yield ValidationIssue(
                 code="CARDINALITY_UNVERIFIABLE",
                 severity=Severity.INFO,
                 entity_type=EntityType.RELATIONSHIP,
                 entity_id=label,
                 message=(
-                    f"Relationship '{label}' has no observed min degree; "
+                    f"Relationship '{label}' has no observed {side} degree evidence; "
                     "cardinality bounds cannot be confirmed"
                 ),
+                context={"side": side},
             )
             return
 
         # E41.5: check the full bound (both min and max) so the live-DB aggregate
         # verdict matches the in-memory per-node verdict (which uses contains()).
-        observed_min = int(stats.min)
+        observed_min = None if stats.min is None else int(stats.min)
         observed_max = None if stats.max is None else int(stats.max)
-        breaches_min = not src_card.contains(observed_min)
+        breaches_min = observed_min is not None and not src_card.contains(observed_min)
         breaches_max = observed_max is not None and not src_card.contains(observed_max)
         if breaches_min or breaches_max:
             yield ValidationIssue(
@@ -933,16 +940,26 @@ class CardinalityViolationRule:
                 entity_type=EntityType.RELATIONSHIP,
                 entity_id=label,
                 message=(
-                    f"Relationship '{label}' has observed degrees "
+                    f"Relationship '{label}' has observed {side} degrees "
                     f"{observed_min}..{observed_max}, expected "
                     f"{src_card.notation}"
                 ),
                 context={
+                    "side": side,
                     "observed_min": observed_min,
                     "observed_max": stats.max,
                     "expected_min": src_card.min,
                     "expected_max": src_card.max,
                 },
+            )
+        if stats.count == 0 or (src_card.min > 0 and observed_min is None) or (
+            src_card.max is not None and observed_max is None
+        ):
+            yield ValidationIssue(
+                code="CARDINALITY_UNVERIFIABLE", severity=Severity.INFO,
+                entity_type=EntityType.RELATIONSHIP, entity_id=label,
+                message=f"Relationship '{label}' lacks required {side} degree evidence; bounds cannot be confirmed",
+                context={"side": side},
             )
 
     def _compare_conditional(
