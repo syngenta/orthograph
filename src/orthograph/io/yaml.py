@@ -187,6 +187,8 @@ def _property_fields(
                     default = python_type[default["member"]]
                 except KeyError as exc:
                     raise ValueError(f"Property {name!r}: unknown Enum member default") from exc
+            elif issubclass(python_type, Enum) and default is not None and type(default) not in (str, int, float, bool):
+                raise ValueError(f"Property {name!r}: Enum default must be a scalar or member")
             defaults[name] = default
         elif nullable:
             defaults[name] = None
@@ -201,10 +203,15 @@ def _resolve_yaml_type(prop_spec: Any) -> type:
     """Resolve a YAML property spec to a Python type."""
     if isinstance(prop_spec, dict):
         type_str = prop_spec.get("type", "str")
+        if "enum" in prop_spec or type_str == "enum":
+            if type_str != "enum" or prop_spec.keys() - {"type", "enum", "required", "nullable", "default", "default_factory"}:
+                raise ValueError("Enum property requires type: enum and only supported field semantics")
         if type_str == "enum":
             return _load_enum(prop_spec.get("enum"))
     elif isinstance(prop_spec, str):
         type_str = prop_spec
+        if type_str == "enum":
+            raise ValueError("Enum property needs an explicit descriptor")
     else:
         type_str = "str"
     return _TYPE_MAP.get(type_str, str)
@@ -408,6 +415,8 @@ def _serialize_properties(specs: dict[str, TypeInfo]) -> dict[str, Any]:
                 if type(default) is not info.python_type:
                     raise ValueError(f"Property {name!r}: default belongs to another Enum")
                 default = {"member": default.name}
+            elif descriptor is not None and default is not None and type(default) not in (str, int, float, bool):
+                raise ValueError(f"Property {name!r}: Enum default must be a scalar or member")
             options["default"] = default
         properties[name] = options
     return properties
