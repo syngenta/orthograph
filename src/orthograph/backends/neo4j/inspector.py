@@ -481,12 +481,13 @@ class Neo4jInspector(CypherInspector):
             )
 
         enriched = RelationshipTypeProfile(
+            target_cardinality_stats=None,
             rel_type=rel_type,
             count=total_count,
             source_label=source_label,
             target_label=target_label,
             property_profiles=props,
-            cardinality_stats=self._cardinality_for_shape(
+            source_cardinality_stats=self._cardinality_for_shape(
                 connection,
                 rel_type,
                 source_label,

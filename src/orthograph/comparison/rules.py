@@ -883,7 +883,7 @@ class CardinalityViolationRule:
             and isinstance(rel_profile, RelationshipTypeProfile)
         ):
             return  # need both sides as proper types
-        if rel_profile.cardinality_stats is None:
+        if rel_profile.source_cardinality_stats is None:
             return
 
         label: str = context.address
@@ -901,8 +901,8 @@ class CardinalityViolationRule:
         rel_profile: RelationshipTypeProfile,
     ) -> Iterable[ValidationIssue]:
         """Check the observed aggregate distribution against the declared bound."""
-        stats = rel_profile.cardinality_stats
-        assert stats is not None  # __call__ guards on cardinality_stats presence
+        stats = rel_profile.source_cardinality_stats
+        assert stats is not None
         # E40.3: collapse a possibly-conditional value to a concrete spec
         # (E40.7 tracks per-endpoint resolution).
         src_card = representative_spec(rt_class.source_cardinality())

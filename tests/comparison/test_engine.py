@@ -48,6 +48,8 @@ def _complete_profile(graph_definition: GraphDefinition) -> GraphProfile:
             for name, info in specs.items()
         }
         rel_profiles[rt.rel_key()] = RelationshipTypeProfile(
+            source_cardinality_stats=None,
+            target_cardinality_stats=None,
             rel_type=rt.__label__,
             count=200,
             source_label=rt.__source_label__,
@@ -163,6 +165,8 @@ def test_compare_unexpected_rel_type(
     profile = _complete_profile(filmography_model)
     profiles = dict(profile.rel_type_profiles)
     profiles["Person:FRIEND_OF:Person"] = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="FRIEND_OF",
         count=10,
         source_label="Person",
@@ -302,7 +306,7 @@ def test_compare_cardinality_violation(
     lives_in = profiles["Person:LIVES_IN:City"]
     profiles["Person:LIVES_IN:City"] = lives_in.model_copy(
         update={
-            "cardinality_stats": CardinalityStats(
+            "source_cardinality_stats": CardinalityStats(
                 count=100,
                 min=0,  # violates "1..1" (min=1)
                 max=3,
@@ -389,6 +393,8 @@ def test_compare_undirected_cross_type_reverse_valid() -> None:
     # Build profile with reversed endpoints
     rel_profiles = {
         "RCompany:R_COLLABORATES:RPerson": RelationshipTypeProfile(
+            source_cardinality_stats=None,
+            target_cardinality_stats=None,
             rel_type="R_COLLABORATES",
             count=200,
             source_label="RCompany",  # reversed
@@ -459,6 +465,8 @@ def test_compare_directed_cross_type_reverse_rejected() -> None:
 
     rel_profiles = {
         "DMovie:D_ACTED_IN:DPerson": RelationshipTypeProfile(
+            source_cardinality_stats=None,
+            target_cardinality_stats=None,
             rel_type="D_ACTED_IN",
             count=200,
             source_label="DMovie",  # wrong
@@ -601,6 +609,8 @@ def test_unexpected_rel_type_does_not_emit_unexpected_node_label(
     profile = _complete_profile(filmography_model)
     profiles = dict(profile.rel_type_profiles)
     profiles["Person:FRIEND_OF:Person"] = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="FRIEND_OF", count=10, source_label="Person", target_label="Person"
     )
     profile = profile.model_copy(update={"rel_type_profiles": profiles})
@@ -671,6 +681,8 @@ def test_unexpected_rel_type_properties_do_not_emit_unexpected_property(
     profile = _complete_profile(filmography_model)
     profiles = dict(profile.rel_type_profiles)
     profiles["Person:FRIEND_OF:Person"] = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="FRIEND_OF",
         count=5,
         source_label="Person",

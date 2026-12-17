@@ -175,8 +175,8 @@ def test_memgraph_inspect_produces_profile() -> None:
     # scalar endpoints populated
     assert acted_in.source_label == "Person"
     assert acted_in.target_label == "Movie"
-    assert acted_in.cardinality_stats is not None
-    assert acted_in.cardinality_stats.count == 10
+    assert acted_in.source_cardinality_stats is not None
+    assert acted_in.source_cardinality_stats.count == 10
 
     # Constraints
     assert len(profile.constraints) == 2
@@ -287,7 +287,7 @@ def test_memgraph_zero_degree_cardinality_fixture_assembly(
     zero_degree_relationship: RelationshipTypeProfile,
 ) -> None:
     """Memgraph preserves the shared zero-degree summary without inventing variance."""
-    assert zero_degree_relationship.cardinality_stats == CardinalityStats(
+    assert zero_degree_relationship.source_cardinality_stats == CardinalityStats(
         count=2, min=0, max=1, mean=0.5, variance=None
     )
 
@@ -1049,7 +1049,7 @@ def test_memgraph_partitioned_cardinality_constant_type_is_none() -> None:
 
     assert acted_in.source_partitioned_cardinality is None
     assert acted_in.target_partitioned_cardinality is None
-    assert acted_in.cardinality_stats is not None
+    assert acted_in.source_cardinality_stats is not None
 
 
 def test_memgraph_partitioned_cardinality_no_definition_is_none() -> None:

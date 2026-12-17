@@ -518,7 +518,7 @@ def test_neo4j_zero_degree_cardinality_fixture_assembly(
     zero_degree_relationship: RelationshipTypeProfile,
 ) -> None:
     """Neo4j preserves the shared zero-degree summary without inventing variance."""
-    assert zero_degree_relationship.cardinality_stats == CardinalityStats(
+    assert zero_degree_relationship.source_cardinality_stats == CardinalityStats(
         count=2, min=0, max=1, mean=0.5, variance=None
     )
 
@@ -939,8 +939,8 @@ def test_neo4j_inspect_produces_profile() -> None:
     # Check rel profile (triple key, E50.5)
     acted_in = profile.rel_type_profiles["Person:ACTED_IN:Movie"]
     assert "role" in acted_in.property_profiles
-    assert acted_in.cardinality_stats is not None
-    assert acted_in.cardinality_stats.count == 50
+    assert acted_in.source_cardinality_stats is not None
+    assert acted_in.source_cardinality_stats.count == 50
     # No relationship constraint → inspected, none found.
     assert acted_in.property_profiles["role"].constraint_required is False
 
@@ -1528,7 +1528,7 @@ def test_neo4j_partitioned_cardinality_constant_type_is_none() -> None:
     assert acted_in.source_partitioned_cardinality is None
     assert acted_in.target_partitioned_cardinality is None
     # Aggregate still populated.
-    assert acted_in.cardinality_stats is not None
+    assert acted_in.source_cardinality_stats is not None
 
 
 def test_neo4j_partitioned_cardinality_no_definition_is_none() -> None:

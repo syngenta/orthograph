@@ -297,7 +297,7 @@ def test_cardinality_stats_populated(neo4j_driver: Any, neo4j_clean: None) -> No
     profile = Neo4jInspector(strategy=Neo4jInspectionStrategy.CYPHER).inspect(
         neo4j_driver
     )
-    cs = profile.rel_type_profiles["Person:ACTED_IN:Movie"].cardinality_stats
+    cs = profile.rel_type_profiles["Person:ACTED_IN:Movie"].source_cardinality_stats
     assert cs is not None
     assert cs.min == 1
     assert cs.max == 2
@@ -321,7 +321,7 @@ def test_cardinality_not_computed_against_target_label(
     profile = Neo4jInspector(strategy=Neo4jInspectionStrategy.CYPHER).inspect(
         neo4j_driver
     )
-    cs = profile.rel_type_profiles["Person:ACTED_IN:Movie"].cardinality_stats
+    cs = profile.rel_type_profiles["Person:ACTED_IN:Movie"].source_cardinality_stats
     assert cs is not None
     assert cs.min is not None and cs.min > 0, (
         "min == 0: cardinality was computed against the target label "
@@ -1413,8 +1413,8 @@ def test_two_shapes_cardinality_not_blended(
     profile = Neo4jInspector(strategy=Neo4jInspectionStrategy.CYPHER).inspect(
         neo4j_driver
     )
-    person_stats = profile.rel_type_profiles["Person:KNOWS:Person"].cardinality_stats
-    company_stats = profile.rel_type_profiles["Company:KNOWS:Company"].cardinality_stats
+    person_stats = profile.rel_type_profiles["Person:KNOWS:Person"].source_cardinality_stats
+    company_stats = profile.rel_type_profiles["Company:KNOWS:Company"].source_cardinality_stats
     assert person_stats is not None
     # 3 Person nodes counted (including p3 with degree 0 via OPTIONAL MATCH).
     assert person_stats.count == 3
@@ -1501,8 +1501,8 @@ def test_two_shapes_parity_with_networkx(neo4j_driver: Any, neo4j_clean: None) -
         nx_rtp = nx_profile.rel_type_profiles[key]
         n4_rtp = neo4j_profile.rel_type_profiles[key]
         assert n4_rtp.count == nx_rtp.count, f"count mismatch for {key!r}"
-        nx_cs = nx_rtp.cardinality_stats
-        n4_cs = n4_rtp.cardinality_stats
+        nx_cs = nx_rtp.source_cardinality_stats
+        n4_cs = n4_rtp.source_cardinality_stats
         assert n4_cs is not None
         assert nx_cs is not None
         # max agrees: the highest observed degree is the same on both sides.

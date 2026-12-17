@@ -366,6 +366,8 @@ def test_node_label_only_in_right_noop_for_property_address():
 def test_rel_type_only_in_left_fires_profile():
     rule = RelTypeOnlyInLeftRule()
     rtp = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
     )
     ctx = _pctx(
@@ -394,6 +396,8 @@ def test_rel_type_only_in_left_fires_definition():
 def test_rel_type_only_in_left_noop_when_right_present():
     rule = RelTypeOnlyInLeftRule()
     rtp = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
     )
     ctx = _pctx(left=rtp, right=rtp, address="ACTED_IN")
@@ -403,6 +407,8 @@ def test_rel_type_only_in_left_noop_when_right_present():
 def test_rel_type_only_in_left_noop_for_property_address():
     rule = RelTypeOnlyInLeftRule()
     rtp = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
     )
     ctx = _pctx(left=rtp, right=None, address="ACTED_IN.role", extra=_PROP_EXTRA_REL)
@@ -417,6 +423,8 @@ def test_rel_type_only_in_left_noop_for_property_address():
 def test_rel_type_only_in_right_fires_profile():
     rule = RelTypeOnlyInRightRule()
     rtp = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="DIRECTED", count=2, source_label="Person", target_label="Movie"
     )
     ctx = _pctx(
@@ -444,6 +452,8 @@ def test_rel_type_only_in_right_fires_definition():
 def test_rel_type_only_in_right_noop_when_left_present():
     rule = RelTypeOnlyInRightRule()
     rtp = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="DIRECTED", count=2, source_label="Person", target_label="Movie"
     )
     ctx = _pctx(left=rtp, right=rtp, address="DIRECTED")
@@ -667,9 +677,13 @@ def test_endpoints_changed_silent_for_profiles():
     no direction field)."""
     rule = EndpointsChangedRule()
     rtp_left = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
     )
     rtp_right = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="ACTED_IN", count=3, source_label="Person", target_label="Movie"
     )
     ctx = _pctx(
@@ -732,6 +746,8 @@ def test_endpoints_changed_noop_identical_definition():
 def test_endpoints_changed_noop_when_left_absent():
     rule = EndpointsChangedRule()
     rtp = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
     )
     ctx = _pctx(
@@ -746,6 +762,8 @@ def test_endpoints_changed_noop_when_left_absent():
 def test_endpoints_changed_noop_for_property_address():
     rule = EndpointsChangedRule()
     rtp = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
     )
     ctx = _pctx(
@@ -762,18 +780,20 @@ def test_endpoints_changed_noop_for_property_address():
 def test_cardinality_changed_fires_profile():
     rule = CardinalityChangedRule()
     rtp_left = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="ACTED_IN",
         count=5,
         source_label="Person",
         target_label="Movie",
-        cardinality_stats=CardinalityStats(count=5, min=1, max=3, mean=2.0),
+        source_cardinality_stats=CardinalityStats(count=5, min=1, max=3, mean=2.0),
     )
     rtp_right = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="ACTED_IN",
         count=5,
         source_label="Person",
         target_label="Movie",
-        cardinality_stats=CardinalityStats(count=5, min=2, max=5, mean=3.0),
+        source_cardinality_stats=CardinalityStats(count=5, min=2, max=5, mean=3.0),
     )
     ctx = _pctx(
         left=rtp_left,
@@ -791,11 +811,12 @@ def test_cardinality_changed_noop_identical_stats():
     rule = CardinalityChangedRule()
     stats = CardinalityStats(count=5, min=1, max=3, mean=2.0)
     rtp = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="ACTED_IN",
         count=5,
         source_label="Person",
         target_label="Movie",
-        cardinality_stats=stats,
+        source_cardinality_stats=stats,
     )
     ctx = _pctx(
         left=rtp, right=rtp, address="ACTED_IN", extra={"address_type": "rel_type"}
@@ -806,6 +827,8 @@ def test_cardinality_changed_noop_identical_stats():
 def test_cardinality_changed_noop_when_stats_none():
     rule = CardinalityChangedRule()
     rtp = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
     )
     ctx = _pctx(
@@ -824,11 +847,12 @@ def _rtp_with_partitions(
     target_rows: list[PartitionedCardinalityRow] | None = None,
 ) -> RelationshipTypeProfile:
     return RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="IS_INPUT",
         count=2,
         source_label="Sample",
         target_label="Operation",
-        cardinality_stats=CardinalityStats(count=1, min=1, max=2, mean=1.5),
+        source_cardinality_stats=CardinalityStats(count=1, min=1, max=2, mean=1.5),
         source_partitioned_cardinality=source_rows,
         target_partitioned_cardinality=target_rows,
     )
@@ -1002,11 +1026,12 @@ def test_cardinality_changed_conditional_definition_does_not_crash():
 def test_cardinality_changed_noop_for_property_address():
     rule = CardinalityChangedRule()
     rtp = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="ACTED_IN",
         count=5,
         source_label="Person",
         target_label="Movie",
-        cardinality_stats=CardinalityStats(count=5, min=1, max=3, mean=2.0),
+        source_cardinality_stats=CardinalityStats(count=5, min=1, max=3, mean=2.0),
     )
     ctx = _pctx(left=rtp, right=rtp, address="ACTED_IN.role", extra=_PROP_EXTRA_REL)
     assert list(rule(ctx)) == []
@@ -1076,14 +1101,17 @@ def test_cardinality_changed_noop_asymmetric_stats_none_left():
     """
     rule = CardinalityChangedRule()
     rtp_no_stats = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
     )
     rtp_with_stats = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="ACTED_IN",
         count=5,
         source_label="Person",
         target_label="Movie",
-        cardinality_stats=CardinalityStats(count=5, min=1, max=3, mean=2.0),
+        source_cardinality_stats=CardinalityStats(count=5, min=1, max=3, mean=2.0),
     )
     ctx = _pctx(
         left=rtp_no_stats,
@@ -1098,13 +1126,16 @@ def test_cardinality_changed_noop_asymmetric_stats_none_right():
     """Same as above but the right profile lacks stats."""
     rule = CardinalityChangedRule()
     rtp_with_stats = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="ACTED_IN",
         count=5,
         source_label="Person",
         target_label="Movie",
-        cardinality_stats=CardinalityStats(count=5, min=1, max=3, mean=2.0),
+        source_cardinality_stats=CardinalityStats(count=5, min=1, max=3, mean=2.0),
     )
     rtp_no_stats = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
     )
     ctx = _pctx(
@@ -1194,6 +1225,8 @@ def test_rel_type_rules_noop_for_node_label_address_type():
     left_rule = RelTypeOnlyInLeftRule()
     right_rule = RelTypeOnlyInRightRule()
     rtp = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="ACTED_IN", count=5, source_label="Person", target_label="Movie"
     )
 
@@ -1509,9 +1542,13 @@ def test_count_changed_fires_for_node_label_when_counts_differ():
 def test_count_changed_fires_for_rel_type_when_counts_differ():
     rule = CountChangedRule()
     left = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="ACTED_IN", count=10, source_label="Person", target_label="Movie"
     )
     right = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="ACTED_IN", count=3, source_label="Person", target_label="Movie"
     )
     ctx = _pctx(

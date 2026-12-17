@@ -92,7 +92,7 @@ def test_cardinality_zero_degree_networkx_fixture_parity(
     observed = (
         inspect_networkx(graph)
         .rel_type_profiles["Person:LIKES:Movie"]
-        .cardinality_stats
+        .source_cardinality_stats
     )
     materialized = _zero_degree_cardinality().materialize(
         {

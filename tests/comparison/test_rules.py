@@ -402,11 +402,12 @@ _STD_PROFILE = GraphProfile(
     },
     rel_type_profiles={
         "Person:ACTED_IN:Movie": RelationshipTypeProfile(
+            target_cardinality_stats=None,
             rel_type="ACTED_IN",
             count=3,
             source_label="Person",
             target_label="Movie",
-            cardinality_stats=CardinalityStats(count=2, min=1, max=3, mean=1.5),
+            source_cardinality_stats=CardinalityStats(count=2, min=1, max=3, mean=1.5),
         ),
     },
 )
@@ -958,6 +959,8 @@ def test_endpoint_mismatch_reclassifies_to_presence_findings():
         },
         rel_type_profiles={
             "Person:ACTED_IN:Company": RelationshipTypeProfile(
+                source_cardinality_stats=None,
+                target_cardinality_stats=None,
                 rel_type="ACTED_IN",
                 count=1,
                 source_label="Person",
@@ -987,11 +990,12 @@ def test_cardinality_violation_rule_code_and_severity():
     rule = CardinalityViolationRule()
     # _ActedIn has source_cardinality ONE_OR_MORE (min=1); min=0 violates
     rtp = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="ACTED_IN",
         count=2,
         source_label="Person",
         target_label="Movie",
-        cardinality_stats=CardinalityStats(count=2, min=0, max=3, mean=1.5),
+        source_cardinality_stats=CardinalityStats(count=2, min=0, max=3, mean=1.5),
     )
     ctx = _ctx(address="Person:ACTED_IN:Movie", left=_ActedIn, right=rtp)
     issues = list(rule(ctx))
@@ -1004,11 +1008,12 @@ def test_cardinality_violation_rule_code_and_severity():
 def test_cardinality_violation_rule_no_issue_when_satisfied():
     rule = CardinalityViolationRule()
     rtp = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="ACTED_IN",
         count=2,
         source_label="Person",
         target_label="Movie",
-        cardinality_stats=CardinalityStats(count=2, min=1, max=3, mean=2.0),
+        source_cardinality_stats=CardinalityStats(count=2, min=1, max=3, mean=2.0),
     )
     ctx = _ctx(address="Person:ACTED_IN:Movie", left=_ActedIn, right=rtp)
     assert list(rule(ctx)) == []
@@ -1017,6 +1022,8 @@ def test_cardinality_violation_rule_no_issue_when_satisfied():
 def test_cardinality_violation_rule_no_issue_when_no_stats():
     rule = CardinalityViolationRule()
     rtp = RelationshipTypeProfile(
+        source_cardinality_stats=None,
+        target_cardinality_stats=None,
         rel_type="ACTED_IN",
         count=0,
         source_label="Person",
@@ -1317,6 +1324,8 @@ def test_case_b_extension_via_injection():
         },
         rel_type_profiles={
             "Person:ACTED_IN:Movie": RelationshipTypeProfile(
+                source_cardinality_stats=None,
+                target_cardinality_stats=None,
                 rel_type="ACTED_IN",
                 count=300,
                 source_label="Person",
@@ -1414,11 +1423,12 @@ _E407_PROFILE = GraphProfile(
     },
     rel_type_profiles={
         "Operation:HAS_OUTPUT:Sample": RelationshipTypeProfile(
+            target_cardinality_stats=None,
             rel_type="HAS_OUTPUT",
             count=2,
             source_label="Operation",
             target_label="Sample",
-            cardinality_stats=CardinalityStats(count=1, min=1, max=2, mean=1.5),
+            source_cardinality_stats=CardinalityStats(count=1, min=1, max=2, mean=1.5),
         ),
     },
 )
@@ -1438,11 +1448,12 @@ def test_cardinality_violation_rule_conditional_yields_unverifiable():
     (INFO) when the declared source cardinality is ConditionalCardinality."""
     rule = CardinalityViolationRule()
     rtp = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="HAS_OUTPUT",
         count=2,
         source_label="Operation",
         target_label="Sample",
-        cardinality_stats=CardinalityStats(count=1, min=1, max=2, mean=1.5),
+        source_cardinality_stats=CardinalityStats(count=1, min=1, max=2, mean=1.5),
     )
     ctx = _e407_ctx(
         address="Operation:HAS_OUTPUT:Sample", left=_HasOutputConditional, right=rtp
@@ -1460,11 +1471,12 @@ def test_cardinality_violation_rule_conditional_no_cardinality_violation():
     the declared cardinality is conditional — only CARDINALITY_UNVERIFIABLE."""
     rule = CardinalityViolationRule()
     rtp = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="HAS_OUTPUT",
         count=0,
         source_label="Operation",
         target_label="Sample",
-        cardinality_stats=CardinalityStats(count=0, min=0, max=0, mean=0.0),
+        source_cardinality_stats=CardinalityStats(count=0, min=0, max=0, mean=0.0),
     )
     ctx = _e407_ctx(
         address="Operation:HAS_OUTPUT:Sample", left=_HasOutputConditional, right=rtp
@@ -1478,11 +1490,12 @@ def test_cardinality_violation_rule_constant_unchanged_regression():
     constant-spec declared cardinality (regression guard)."""
     rule = CardinalityViolationRule()
     rtp = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="ACTED_IN",
         count=2,
         source_label="Person",
         target_label="Movie",
-        cardinality_stats=CardinalityStats(count=2, min=0, max=3, mean=1.5),
+        source_cardinality_stats=CardinalityStats(count=2, min=0, max=3, mean=1.5),
     )
     ctx = _ctx(address="Person:ACTED_IN:Movie", left=_ActedIn, right=rtp)
     issues = list(rule(ctx))
@@ -1997,11 +2010,12 @@ def test_total_count_never_produces_description_finding():
         },
         rel_type_profiles={
             "Person:ACTED_IN:Movie": RelationshipTypeProfile(
+                target_cardinality_stats=None,
                 rel_type="ACTED_IN",
                 count=42,
                 source_label="Person",
                 target_label="Movie",
-                cardinality_stats=CardinalityStats(count=2, min=1, max=3, mean=2.0),
+                source_cardinality_stats=CardinalityStats(count=2, min=1, max=3, mean=2.0),
             ),
         },
     )
@@ -2089,11 +2103,12 @@ def _e415_profile(
 ) -> RelationshipTypeProfile:
     """A HAS_OUTPUT profile with the given source-side partitioned breakdown."""
     return RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="HAS_OUTPUT",
         count=2,
         source_label="Operation",
         target_label="Sample",
-        cardinality_stats=CardinalityStats(count=1, min=1, max=2, mean=1.5),
+        source_cardinality_stats=CardinalityStats(count=1, min=1, max=2, mean=1.5),
         source_partitioned_cardinality=partitioned_cardinality,
     )
 
@@ -2223,11 +2238,12 @@ def test_cardinality_conditional_unmatched_kind_default_floor_violation():
     )
     rule = CardinalityViolationRule()
     rtp = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="HAS_OUTPUT_FLOOR",
         count=0,
         source_label="Operation",
         target_label="Sample",
-        cardinality_stats=CardinalityStats(count=1, min=0, max=0, mean=0.0),
+        source_cardinality_stats=CardinalityStats(count=1, min=0, max=0, mean=0.0),
         source_partitioned_cardinality=[
             _row(
                 "nothing",
@@ -2298,11 +2314,12 @@ def _floor_ctx(
     partitioned: list[PartitionedCardinalityRow],
 ) -> RuleContext:
     rtp = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="HAS_OUTPUT_FLOOR",
         count=sum(int(r.stats.max or 0) for r in partitioned),
         source_label="Operation",
         target_label="Sample",
-        cardinality_stats=CardinalityStats(count=1, min=0, max=2, mean=1.0),
+        source_cardinality_stats=CardinalityStats(count=1, min=0, max=2, mean=1.0),
         source_partitioned_cardinality=partitioned,
     )
     return RuleContext(
@@ -2400,12 +2417,13 @@ def test_cardinality_constant_max_exceeded_violation():
     )
     rule = CardinalityViolationRule()
     rtp = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="BOUNDED",
         count=3,
         source_label="Operation",
         target_label="Sample",
         # min 1 is within 1..2, but max 3 exceeds it.
-        cardinality_stats=CardinalityStats(count=2, min=1, max=3, mean=2.0),
+        source_cardinality_stats=CardinalityStats(count=2, min=1, max=3, mean=2.0),
     )
     ctx = RuleContext(
         left_graph=DefinitionView(model),
@@ -2479,11 +2497,12 @@ def _both_sides_ctx(
     target_partitioned: list[PartitionedCardinalityRow] | None,
 ) -> RuleContext:
     rtp = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="MAKES",
         count=2,
         source_label="Operation",
         target_label="Sample",
-        cardinality_stats=CardinalityStats(count=1, min=1, max=2, mean=1.5),
+        source_cardinality_stats=CardinalityStats(count=1, min=1, max=2, mean=1.5),
         source_partitioned_cardinality=source_partitioned,
         target_partitioned_cardinality=target_partitioned,
     )
@@ -2646,11 +2665,12 @@ def _one_sided_ctx(
     target_partitioned: list[PartitionedCardinalityRow] | None,
 ) -> RuleContext:
     rtp = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="IS_INPUT",
         count=2,
         source_label="Sample",
         target_label="Operation",
-        cardinality_stats=CardinalityStats(count=1, min=2, max=2, mean=2.0),
+        source_cardinality_stats=CardinalityStats(count=1, min=2, max=2, mean=2.0),
         target_partitioned_cardinality=target_partitioned,
     )
     profile = GraphProfile(
@@ -2773,11 +2793,12 @@ def _multi_prop_ctx(
     source_partitioned: list[PartitionedCardinalityRow] | None,
 ) -> RuleContext:
     rtp = RelationshipTypeProfile(
+        target_cardinality_stats=None,
         rel_type="HAS_RESULT",
         count=2,
         source_label="Operation",
         target_label="Sample",
-        cardinality_stats=CardinalityStats(count=1, min=1, max=3, mean=2.0),
+        source_cardinality_stats=CardinalityStats(count=1, min=1, max=3, mean=2.0),
         source_partitioned_cardinality=source_partitioned,
     )
     return RuleContext(

@@ -18,7 +18,7 @@ Counts and completeness — truthful, via dedicated property-independent
     fabricate ``completeness == 1.0`` even when a scan observed fewer values, and
     suppress ``PROPERTY_INCOMPLETE`` ("never invent counts").
 
-``cardinality_stats`` and ``source_label``/``target_label`` (per-shape scalar
+Directional degree statistics and ``source_label``/``target_label`` (per-shape scalar
 endpoints) ARE populated (using the vendor-neutral shared Cypher).
 """
 
@@ -265,12 +265,13 @@ class MemgraphInspector(CypherInspector):
             )
 
         profile = RelationshipTypeProfile(
+            target_cardinality_stats=None,
             rel_type=rel_type,
             count=rel_total,
             source_label=source_label,
             target_label=target_label,
             property_profiles=props,
-            cardinality_stats=self._cardinality_for_shape(
+            source_cardinality_stats=self._cardinality_for_shape(
                 connection,
                 rel_type,
                 source_label,

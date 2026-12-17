@@ -45,7 +45,7 @@ def test_cardinality_includes_zero_degree_sources() -> None:
     profile = inspect_networkx(_zero_degree_graph())
     assert profile.rel_type_profiles[
         "Operation:HAS_OUTPUT:Sample"
-    ].cardinality_stats == CardinalityStats(
+    ].source_cardinality_stats == CardinalityStats(
         count=2, min=0, max=1, mean=0.5, variance=0.25
     )
 
@@ -121,7 +121,7 @@ def test_cardinality_exact_triple_population(
         graph.add_node(node, __label__=label)
     for source, target, label in edges:
         graph.add_edge(source, target, __label__=label)
-    stats = inspect_networkx(graph).rel_type_profiles[address].cardinality_stats
+    stats = inspect_networkx(graph).rel_type_profiles[address].source_cardinality_stats
     assert stats is not None and stats.model_dump() == pytest.approx(
         expected.model_dump()
     )
@@ -371,8 +371,8 @@ def test_inspect_distinct_profile_per_endpoint_shape():
     assert profile.rel_type_profiles[company].count == 1
 
     # cardinality_stats are NOT blended (Person side: one source with degree 3).
-    person_stats = profile.rel_type_profiles[person].cardinality_stats
-    company_stats = profile.rel_type_profiles[company].cardinality_stats
+    person_stats = profile.rel_type_profiles[person].source_cardinality_stats
+    company_stats = profile.rel_type_profiles[company].source_cardinality_stats
     assert person_stats is not None
     assert person_stats.max == 3
     assert company_stats is not None
@@ -438,7 +438,7 @@ def test_inspect_cardinality_stats():
     acted_in = str(
         RelTypeKey(source_label="Person", label="ACTED_IN", target_label="Movie")
     )
-    stats = profile.rel_type_profiles[acted_in].cardinality_stats
+    stats = profile.rel_type_profiles[acted_in].source_cardinality_stats
 
     assert stats is not None
     assert stats.min == 1
@@ -491,7 +491,7 @@ def test_inspect_full_graph():
     assert acted_in_props["role"].present_count == 3
 
     # Cardinality
-    acted_in_stats = profile.rel_type_profiles[acted_in].cardinality_stats
+    acted_in_stats = profile.rel_type_profiles[acted_in].source_cardinality_stats
     assert acted_in_stats is not None
     assert acted_in_stats.min == 1  # Bob has 1
     assert acted_in_stats.max == 2  # Alice has 2
@@ -808,7 +808,7 @@ def test_inspect_partitioned_cardinality_constant_is_none():
     assert rel.source_partitioned_cardinality is None
     assert rel.target_partitioned_cardinality is None
     # The simple aggregate is still gathered.
-    assert rel.cardinality_stats is not None
+    assert rel.source_cardinality_stats is not None
 
 
 def test_inspect_partitioned_cardinality_without_definition_is_none():

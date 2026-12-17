@@ -112,7 +112,7 @@ class NetworkxInspector(GraphInspector):
 
         Relationship identity is the endpoint triple, so two edges
         sharing a label but differing in either endpoint label form **distinct**
-        profiles; their ``count`` / ``cardinality_stats`` / ``property_profiles``
+        profiles; their ``count`` / degree statistics / ``property_profiles``
         are never blended.  Each group is keyed by ``str(RelTypeKey)``.  An edge
         whose source or target node carries no ``__label__`` cannot form a valid
         identity triple and is skipped with a warning (mirroring the
@@ -182,12 +182,13 @@ class NetworkxInspector(GraphInspector):
                 key, endpoints.get(key, []), graph_definition
             )
             profiles[str(key)] = RelationshipTypeProfile(
+                target_cardinality_stats=None,
                 rel_type=key.label,
                 count=len(edges),
                 source_label=key.source_label,
                 target_label=key.target_label,
                 property_profiles=prop_profiles,
-                cardinality_stats=cardinality,
+                source_cardinality_stats=cardinality,
                 source_partitioned_cardinality=source_partitioned,
                 target_partitioned_cardinality=target_partitioned,
             )
