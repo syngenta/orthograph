@@ -26,6 +26,7 @@ from typing import Any
 
 from orthograph.backends.memgraph.queries import (
     MemgraphCardinalityQuery,
+    MemgraphIncomingCardinalityQuery,
     MemgraphConstraintsQuery,
     MemgraphEndpointLabelsQuery,
     MemgraphNodeCountQuery,
@@ -265,7 +266,13 @@ class MemgraphInspector(CypherInspector):
             )
 
         profile = RelationshipTypeProfile(
-            target_cardinality_stats=None,
+            target_cardinality_stats=self._cardinality_for_shape(
+                connection,
+                rel_type,
+                source_label,
+                target_label,
+                MemgraphIncomingCardinalityQuery,
+            ),
             rel_type=rel_type,
             count=rel_total,
             source_label=source_label,

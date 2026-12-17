@@ -241,9 +241,8 @@ class CypherInspector(GraphInspector):
     ) -> CardinalityStats | None:
         """Run the endpoint-filtered cardinality scan for one relationship shape.
 
-        Anchored on ``source_label`` and filtered to a ``target_label`` endpoint,
-        so the degree distribution belongs to exactly one ``(source, rel, target)``
-        shape.  Returns ``None`` when the shape has no edges.
+        The query chooses the anchor side while retaining both exact endpoint
+        filters. Returns ``None`` only when the query supplies no evidence.
         """
         card_rows: list[CardinalityStats] = self._run_query(
             connection,
@@ -255,9 +254,7 @@ class CypherInspector(GraphInspector):
             },
             **execute_kwargs,
         )
-        if card_rows and card_rows[0].count > 0:
-            return card_rows[0]
-        return None
+        return card_rows[0] if card_rows else None
 
     def _enrich_with_partitioned_cardinality(
         self,
