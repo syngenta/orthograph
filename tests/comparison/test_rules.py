@@ -1344,9 +1344,20 @@ def test_constant_partial_bounds_report_unverifiable(
     assert ("CARDINALITY_UNVERIFIABLE" in codes) == unverifiable
 
 
-def test_cardinality_violation_rule_code_and_severity():
+@pytest.mark.parametrize(
+    ("side", "attribute", "expected"),
+    [
+        ("source", "code", "CARDINALITY_VIOLATION"),
+        ("source", "severity", Severity.ERROR),
+        ("source", "entity_type", EntityType.RELATIONSHIP),
+        ("target", "code", "CARDINALITY_UNVERIFIABLE"),
+    ],
+)
+def test_cardinality_violation_rule_code_and_severity(
+    side: str, attribute: str, expected: object
+) -> None:
+    """Each endpoint retains its own diagnostic when only the source breaches."""
     rule = CardinalityViolationRule()
-    # _ActedIn has source_cardinality ONE_OR_MORE (min=1); min=0 violates
     rtp = RelationshipTypeProfile(
         target_cardinality_stats=None,
         rel_type="ACTED_IN",
@@ -1357,12 +1368,9 @@ def test_cardinality_violation_rule_code_and_severity():
     )
     ctx = _ctx(address="Person:ACTED_IN:Movie", left=_ActedIn, right=rtp)
     issues = list(rule(ctx))
-    assert len(issues) == 2
-    assert issues[1].code == "CARDINALITY_UNVERIFIABLE"
-    assert issues[1].context["side"] == "target"
-    assert issues[0].code == "CARDINALITY_VIOLATION"
-    assert issues[0].severity == Severity.ERROR
-    assert issues[0].entity_type == EntityType.RELATIONSHIP
+    assert [
+        getattr(issue, attribute) for issue in issues if issue.context["side"] == side
+    ] == [expected]
 
 
 def test_cardinality_violation_rule_no_issue_when_satisfied():
