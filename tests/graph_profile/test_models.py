@@ -3,6 +3,9 @@
 import math
 from datetime import datetime
 
+import pytest
+from pydantic import ValidationError
+
 from orthograph.graph_profile.models import (
     BoundedDistribution,
     CardinalityStats,
@@ -312,6 +315,20 @@ def test_node_type_profile():
 
 
 # --- RelationshipTypeProfile ---
+
+
+@pytest.mark.parametrize("side", ["source", "target"])
+def test_relationship_cardinality_fields_are_required(side: str) -> None:
+    """An unavailable side must be explicit, not silently defaulted."""
+    payload = {
+        "rel_type": "KNOWS",
+        "count": 1,
+        "source_label": "Person",
+        "target_label": "Person",
+        f"{side}_cardinality_stats": None,
+    }
+    with pytest.raises(ValidationError):
+        RelationshipTypeProfile.model_validate(payload)
 
 
 def test_relationship_type_profile():
