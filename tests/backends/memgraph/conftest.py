@@ -12,17 +12,6 @@ from orthograph.graph_profile.models import RelationshipTypeProfile
 from tests.backends.conftest import make_record, mock_execute_query  # noqa: F401
 
 
-def without_incoming_evidence(effect: Any) -> Any:
-    """Keep outgoing-only mock fixtures honest about their unmeasured side."""
-
-    def execute(query: str, **kwargs: Any) -> Any:
-        if "WITH m, count(r) AS degree" in query:
-            return mock_execute_query([])
-        return effect(query, **kwargs)
-
-    return execute
-
-
 @pytest.fixture()
 def zero_degree_relationship() -> RelationshipTypeProfile:
     """Assemble an observed relationship with outgoing source degrees [1, 0]."""
@@ -56,6 +45,7 @@ def zero_degree_relationship() -> RelationshipTypeProfile:
     )
 
     def side_effect(query: str, **kwargs: Any) -> Any:
+        """Supply independent instance counts and the exact-shape degree summary."""
         if "WITH m, count(r) AS degree" in query:
             return mock_execute_query(
                 [
@@ -67,7 +57,6 @@ def zero_degree_relationship() -> RelationshipTypeProfile:
                     }
                 ]
             )
-        """Supply independent instance counts and the exact-shape degree summary."""
         if "count(n) AS count" in query:
             return mock_execute_query([{"count": 2}], ["count"])
         if "count(r) AS count" in query:

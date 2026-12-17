@@ -26,8 +26,7 @@ from orthograph.graph_profile.models import (
     PartitionKey,
     RelationshipTypeProfile,
 )
-from tests.backends.conftest import mock_execute_query
-from tests.backends.neo4j.conftest import without_incoming_evidence
+from tests.backends.conftest import mock_execute_query, without_incoming_evidence
 from tests.fixtures.conftest import ActedIn, Movie, Person
 
 
@@ -518,6 +517,7 @@ def test_neo4j_zero_degree_preserves_relationship_count(
 def test_neo4j_incoming_evidence_is_independent(
     zero_degree_relationship: RelationshipTypeProfile,
 ) -> None:
+    """Incoming evidence uses its own population rather than the outgoing summary."""
     assert zero_degree_relationship.target_cardinality_stats == CardinalityStats(
         count=3, min=0, max=1, mean=1 / 3
     )

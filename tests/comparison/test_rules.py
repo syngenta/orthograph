@@ -1048,11 +1048,23 @@ def test_conditional_observed_empty_evidence_is_unverifiable(side: str) -> None:
     ] == [("CARDINALITY_UNVERIFIABLE", Severity.INFO, "Person:ACTED_IN:Movie")]
 
 
+@pytest.mark.parametrize("side", ["source", "target"])
+@pytest.mark.parametrize("minimum,expected", [(0, []), (1, ["CARDINALITY_VIOLATION"])])
+def test_conditional_declared_unobserved_partition_retains_zero_convention(
+    side: str, minimum: int, expected: list[str]
+) -> None:
+    """A declared-but-unobserved partition retains conventional degree zero."""
+    issues = _matched_conditional_issues(side, None, CardinalitySpec(min=minimum))
+    assert [i.code for i in issues if i.context.get("side") == side] == expected
+
+
 @pytest.mark.parametrize("incoming", [0, 2])
 @pytest.mark.parametrize("outgoing", [None, CardinalityStats(count=2, min=1, max=1)])
 def test_incoming_constant_violation_never_gated_by_outgoing(
     incoming: int, outgoing: CardinalityStats | None
 ) -> None:
+    """Incoming constant breaches are independent of outgoing evidence availability."""
+
     class IncomingOne(_ActedIn):
         __target_cardinality__ = CardinalitySpec(min=1, max=1)
 
@@ -1078,55 +1090,29 @@ def test_incoming_constant_violation_never_gated_by_outgoing(
 
 @pytest.mark.parametrize("side", ["source", "target"])
 def test_conditional_partial_evidence_never_fabricates_zero(side: str) -> None:
-    card = ConditionalCardinality(
-        rules=[
-            ConditionalRule(
-                source=PropMatch(conditions={"kind": "actor"}),
-                target=PropMatch(),
-                spec=CardinalitySpec(min=1, max=1),
-            )
-        ],
-        default=CardinalitySpec(min=0),
-    )
-
-    class Partial(_ActedIn):
-        __source_cardinality__ = card if side == "source" else CardinalitySpec(min=0)
-        __target_cardinality__ = card if side == "target" else CardinalitySpec(min=0)
-
-    profile = RelationshipTypeProfile(
-        rel_type="ACTED_IN",
-        count=1,
-        source_label="Person",
-        target_label="Movie",
-        source_cardinality_stats=None,
-        target_cardinality_stats=None,
-        **{
-            f"{side}_partitioned_cardinality": [
-                PartitionedCardinalityRow(
-                    key=PartitionKey(source={"kind": "actor"}, target={}),
-                    stats=BoundedDistribution(count=1, max=1),
-                )
-            ]
-        },
-    )
-    issues = list(
-        CardinalityViolationRule()(
-            _ctx(address="Person:ACTED_IN:Movie", left=Partial, right=profile)
-        )
+    """An unavailable conditional minimum does not become a zero-degree breach."""
+    issues = _matched_conditional_issues(
+        side, BoundedDistribution(count=1, max=1), CardinalitySpec(min=1, max=1)
     )
     assert not any(i.code == "CARDINALITY_VIOLATION" for i in issues)
+
+
+@pytest.mark.parametrize("side", ["source", "target"])
+def test_conditional_partial_evidence_reports_unverifiable(side: str) -> None:
+    """An unavailable required conditional minimum produces side-specific INFO."""
+    issues = _matched_conditional_issues(
+        side, BoundedDistribution(count=1, max=1), CardinalitySpec(min=1, max=1)
+    )
     assert any(
         i.code == "CARDINALITY_UNVERIFIABLE" and i.context.get("side") == side
         for i in issues
     )
 
 
-@pytest.mark.parametrize("source_conditional", [False, True])
-@pytest.mark.parametrize("target_conditional", [False, True])
-@pytest.mark.parametrize("missing", [None, "source", "target"])
-def test_all_cardinality_orientations_enforce_available_side(
+def _cardinality_orientation_issues(
     source_conditional: bool, target_conditional: bool, missing: str | None
-) -> None:
+) -> list[ValidationIssue]:
+    """Compare independent side evidence for every constant/conditional mixture."""
     spec = CardinalitySpec(min=1, max=1)
     card = ConditionalCardinality(
         rules=[
@@ -1165,7 +1151,7 @@ def test_all_cardinality_orientations_enforce_available_side(
         if target_conditional and missing != "target"
         else None,
     )
-    issues = list(
+    return list(
         CardinalityViolationRule()(
             _ctx(
                 address="Person:ACTED_IN:Movie",
@@ -1174,10 +1160,34 @@ def test_all_cardinality_orientations_enforce_available_side(
             )
         )
     )
+
+
+@pytest.mark.parametrize("source_conditional", [False, True])
+@pytest.mark.parametrize("target_conditional", [False, True])
+@pytest.mark.parametrize("missing", [None, "source", "target"])
+def test_all_cardinality_orientations_enforce_available_side(
+    source_conditional: bool, target_conditional: bool, missing: str | None
+) -> None:
+    """Every side with measured breaches is enforced regardless of its opposite side."""
+    issues = _cardinality_orientation_issues(
+        source_conditional, target_conditional, missing
+    )
     assert {i.context["side"] for i in issues if i.code == "CARDINALITY_VIOLATION"} == {
         "source",
         "target",
     } - {missing}
+
+
+@pytest.mark.parametrize("source_conditional", [False, True])
+@pytest.mark.parametrize("target_conditional", [False, True])
+@pytest.mark.parametrize("missing", [None, "source", "target"])
+def test_all_cardinality_orientations_report_missing_side(
+    source_conditional: bool, target_conditional: bool, missing: str | None
+) -> None:
+    """Only the unmeasured side is unverifiable in each cardinality orientation."""
+    issues = _cardinality_orientation_issues(
+        source_conditional, target_conditional, missing
+    )
     assert {
         i.context["side"] for i in issues if i.code == "CARDINALITY_UNVERIFIABLE"
     } == (set() if missing is None else {missing})
@@ -1185,6 +1195,8 @@ def test_all_cardinality_orientations_enforce_available_side(
 
 @pytest.mark.parametrize("degree", [0, 1, 2])
 def test_undirected_cardinality_explicitly_unverifiable(degree: int) -> None:
+    """Undirected declarations remain unverifiable regardless of measured degrees."""
+
     class Undirected(_ActedIn):
         __directed__ = False
         __source_cardinality__ = CardinalitySpec(min=1, max=1)
@@ -1213,24 +1225,13 @@ def test_undirected_cardinality_explicitly_unverifiable(degree: int) -> None:
     assert "undirected" in issues[0].message
 
 
-@pytest.mark.parametrize("side", ["source", "target"])
-@pytest.mark.parametrize(
-    "minimum,maximum,violation,unverifiable",
-    [
-        (None, 1, False, True),
-        (1, None, False, True),
-        (None, 2, True, True),
-        (0, None, True, True),
-        (1, 1, False, False),
-    ],
-)
-def test_constant_partial_bounds_are_checked_honestly(
+def _constant_partial_bounds_codes(
     side: str,
     minimum: int | None,
     maximum: int | None,
-    violation: bool,
-    unverifiable: bool,
-) -> None:
+) -> set[str]:
+    """Compare one side's partially measured constant degree bounds."""
+
     class One(_ActedIn):
         __source_cardinality__ = CardinalitySpec(min=1, max=1)
         __target_cardinality__ = CardinalitySpec(min=1, max=1)
@@ -1253,8 +1254,38 @@ def test_constant_partial_bounds_are_checked_honestly(
             )
         )
     )
-    codes = {i.code for i in issues if i.context["side"] == side}
+    return {i.code for i in issues if i.context["side"] == side}
+
+
+@pytest.mark.parametrize("side", ["source", "target"])
+@pytest.mark.parametrize(
+    "minimum,maximum,violation",
+    [
+        (None, 1, False),
+        (1, None, False),
+        (None, 2, True),
+        (0, None, True),
+        (1, 1, False),
+    ],
+)
+def test_constant_partial_bounds_are_checked_honestly(
+    side: str, minimum: int | None, maximum: int | None, violation: bool
+) -> None:
+    """Available constant bounds detect breaches without fabricating missing values."""
+    codes = _constant_partial_bounds_codes(side, minimum, maximum)
     assert ("CARDINALITY_VIOLATION" in codes) == violation
+
+
+@pytest.mark.parametrize("side", ["source", "target"])
+@pytest.mark.parametrize(
+    "minimum,maximum,unverifiable",
+    [(None, 1, True), (1, None, True), (None, 2, True), (0, None, True), (1, 1, False)],
+)
+def test_constant_partial_bounds_report_unverifiable(
+    side: str, minimum: int | None, maximum: int | None, unverifiable: bool
+) -> None:
+    """Missing required constant bounds report INFO even alongside a known breach."""
+    codes = _constant_partial_bounds_codes(side, minimum, maximum)
     assert ("CARDINALITY_UNVERIFIABLE" in codes) == unverifiable
 
 

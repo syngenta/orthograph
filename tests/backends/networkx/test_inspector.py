@@ -66,6 +66,8 @@ def test_incoming_cardinality_includes_isolated_targets() -> None:
 
 
 def test_incoming_zero_and_two_violate_one_through_public_comparison() -> None:
+    """Public comparison rejects incoming degrees zero and two against exactly one."""
+
     class Operation(NodeModel):
         __label__ = "Operation"
 

@@ -24,11 +24,11 @@ from orthograph.graph_profile.models import (
 )
 from tests.backends.conftest import (
     mock_execute_query,
+    without_incoming_evidence,
 )
 from tests.backends.conftest import (
     ordered_side_effect_with_counts as _ordered_side_effect_with_counts,
 )
-from tests.backends.memgraph.conftest import without_incoming_evidence
 from tests.fixtures.conftest import ActedIn, Movie, Person
 
 
@@ -293,6 +293,7 @@ def test_memgraph_zero_degree_preserves_relationship_count(
 def test_memgraph_incoming_evidence_is_independent(
     zero_degree_relationship: RelationshipTypeProfile,
 ) -> None:
+    """Incoming evidence uses its own population rather than the outgoing summary."""
     assert zero_degree_relationship.target_cardinality_stats == CardinalityStats(
         count=3, min=0, max=1, mean=1 / 3
     )

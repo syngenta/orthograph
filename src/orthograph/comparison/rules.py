@@ -1077,8 +1077,10 @@ class CardinalityViolationRule:
         *,
         observed_empty: bool = False,
     ) -> Iterable[ValidationIssue]:
-        if observed_empty or (spec.min > 0 and observed_min is None) or (
-            spec.max is not None and observed_max is None
+        if (
+            observed_empty
+            or (spec.min > 0 and observed_min is None)
+            or (spec.max is not None and observed_max is None)
         ):
             yield ValidationIssue(
                 code="CARDINALITY_UNVERIFIABLE",
