@@ -4,9 +4,41 @@ import types
 import typing
 from collections.abc import Callable
 from dataclasses import dataclass
+from enum import Enum, IntEnum, StrEnum
 
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
+
+
+@dataclass(frozen=True)
+class EnumDescriptor:
+    """Portable native Enum structure, including ordered alias declarations."""
+
+    name: str
+    kind: str
+    value_type: str
+    members: tuple[tuple[str, str | int], ...]
+
+
+def enum_descriptor(annotation: typing.Any) -> EnumDescriptor | None:
+    """Describe a scalar native Enum or nullable Enum without class identity."""
+    args = typing.get_args(annotation)
+    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
+        non_null = [arg for arg in args if arg is not type(None)]
+        if len(non_null) == 1:
+            annotation = non_null[0]
+    if not isinstance(annotation, type) or not issubclass(annotation, Enum):
+        return None
+    kind = "enum"
+    if issubclass(annotation, StrEnum):
+        kind = "strenum"
+    elif issubclass(annotation, IntEnum):
+        kind = "int_enum"
+    elif issubclass(annotation, str):
+        kind = "str_enum"
+    members = tuple((name, member.value) for name, member in annotation.__members__.items())
+    value_type = "int" if members and type(members[0][1]) is int else "str"
+    return EnumDescriptor(annotation.__name__, kind, value_type, members)
 
 
 @dataclass(frozen=True)

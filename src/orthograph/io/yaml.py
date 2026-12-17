@@ -1,5 +1,6 @@
 """YAML loading and saving for GraphDefinition definitions."""
 
+from enum import Enum, IntEnum, StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,7 @@ from orthograph.graph_definition.models import (
     PropMatch,
     RelationshipModel,
 )
-from orthograph.graph_definition.property_spec import TypeInfo
+from orthograph.graph_definition.property_spec import TypeInfo, enum_descriptor
 
 
 # Map YAML type strings to Python types
@@ -191,6 +192,13 @@ def _resolve_yaml_type(prop_spec: Any) -> type:
     """Resolve a YAML property spec to a Python type."""
     if isinstance(prop_spec, dict):
         type_str = prop_spec.get("type", "str")
+        if type_str == "enum":
+            descriptor = prop_spec["enum"]
+            members = [(member["name"], member["value"]) for member in descriptor["members"]]
+            if descriptor["kind"] == "str_enum":
+                return Enum(descriptor["name"], members, type=str)
+            base = {"enum": Enum, "int_enum": IntEnum, "strenum": StrEnum}[descriptor["kind"]]
+            return base(descriptor["name"], members)
     elif isinstance(prop_spec, str):
         type_str = prop_spec
     else:
@@ -325,6 +333,15 @@ def _serialize_properties(specs: dict[str, TypeInfo]) -> dict[str, Any]:
             "required": info.is_required,
             "nullable": info.is_nullable,
         }
+        descriptor = enum_descriptor(info.annotation)
+        if descriptor is not None:
+            options["type"] = "enum"
+            options["enum"] = {
+                "name": descriptor.name,
+                "kind": descriptor.kind,
+                "value_type": descriptor.value_type,
+                "members": [{"name": key, "value": value} for key, value in descriptor.members],
+            }
         if info.default is not PydanticUndefined:
             options["default"] = info.default
         properties[name] = options

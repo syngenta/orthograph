@@ -7,6 +7,7 @@ import pytest
 from pydantic import Field, ValidationError
 from pydantic_core import PydanticUndefined
 
+from orthograph.definition import load_from_file, save_to_file
 from orthograph.graph_definition.graph_definition import GraphDefinition
 from orthograph.graph_definition.models import (
     CardinalitySpec,
@@ -17,6 +18,22 @@ from orthograph.graph_definition.models import (
     RelationshipModel,
 )
 from orthograph.io.yaml import load_yaml_file, load_yaml_string, save_yaml_file
+
+
+def test_public_enum_roundtrip_preserves_members(
+    tmp_path: Path, enum_definition: GraphDefinition
+) -> None:
+    """Public persistence retains native Enum names, ordered members and aliases."""
+    path = tmp_path / "enums.yaml"
+    save_to_file(enum_definition, path)
+    loaded = load_from_file(path)
+    original = (enum_definition.relationship_types or enum_definition.node_types)[0]
+    restored = (loaded.relationship_types or loaded.node_types)[0]
+    before = original.get_property_specs()["value"].python_type
+    after = restored.get_property_specs()["value"].python_type
+    assert (after.__name__, list(after.__members__.items())) == (
+        before.__name__, [(name, after(member.value)) for name, member in before.__members__.items()]
+    )
 
 
 @pytest.mark.parametrize("base", [NodeModel, RelationshipModel])
