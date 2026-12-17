@@ -513,6 +513,29 @@ release/changelog and migration guidance before publication. No version bump,
 tag, release publication, conditional population/default-floor redesign, or
 optional absent-shape policy change is part of #54.
 
+### #54 mandatory design checkpoint (2026-12-17)
+
+After implementation and reviewer feedback, the maintainer explicitly answered
+**"Approve design checkpoint"**, approving the following directional contract:
+
+- Required nullable source and target cardinality statistics, with retired payloads
+  and omitted directional fields rejected rather than adapted.
+- Independent outgoing and incoming endpoint-node populations for each observed
+  exact relationship triple, including eligible zero-degree nodes.
+- Independent constant and conditional checks on both directed sides; unavailable
+  evidence is not fabricated. Declared-but-unobserved conditional partitions retain
+  their established zero convention; observed empty evidence is unverifiable.
+- Undirected cardinality remains explicitly unverifiable.
+
+This is the actual current design checkpoint approval, not a claim that earlier
+scope authorization satisfied it. The checkpoint occurred **after coding and
+review**, not before implementation; no pre-coding approval is asserted.
+Merge-time end-to-end review is still pending, including the consumer/archive and
+breaking-release cleanup described above. This approval does not close #54 or
+authorize a conditional-population/default-floor redesign.
+The approval is also recorded in the
+[issue checkpoint comment](https://github.com/syngenta/orthograph/issues/54#issuecomment-7816774169).
+
 ### #54 verification evidence (2026-12-17)
 
 - Pristine fixed-base gate: all hooks passed; 2601 passed, 89 skipped, 3 xpassed.
@@ -546,6 +569,38 @@ optional absent-shape policy change is part of #54.
 - Historical failures remain preserved, but no longer describe the current gate.
   No installation, environment discovery, persistent configuration, QA-wrapper
   edits, test exclusions or live/UI notebook execution were introduced.
+
+### #54 reviewer-only rework pass 1 evidence (2026-12-17)
+
+- The pristine rework baseline with default `worksteal` scheduling failed with
+  31 notebook-cell failures, 2617 passed, 89 skipped and 3 xpassed. Dependent
+  notebook cells were split across workers, causing missing-name errors. Evidence
+  remains preserved at
+  `C:/Users/u776341/.local/share/opencode/shell/f2cb94bb09817f13073690b0b9f5f19574c1ba19/sh_28545fcf3001bej8WtQ7qtxpVv.out`.
+- With explicit Tech Lead approval, the unchanged-tree baseline was rerun through
+  `qa-baseline.ps1` with supported `PytestArgs @('-n','4','--dist','loadfile')`.
+  All hooks passed; 2648 passed, 89 skipped and 3 xpassed. The same supported
+  scheduling and temporary process-scoped absolute worktree-source `PYTHONPATH`
+  are used for focused tests, the full gate and guarded push, restoring the prior
+  path afterward. No test exclusion, script/configuration edit or environment
+  operation was used.
+- The observed-empty conditional regression failed on both source and target
+  before the fix, then passed on both. Declared-but-unobserved partitions retain
+  conventional degree zero. Matched observed rows with count zero now emit
+  `CARDINALITY_UNVERIFIABLE` INFO without inventing moments or changing unmatched
+  conditional population/default-floor semantics.
+- Focused comparison, NetworkX, Neo4j, Memgraph and shared-query tests passed:
+  425 passed. Independent breach/unverifiability and query-shape/materialization
+  checks are separated; backend-neutral mock evidence handling is shared at the
+  nearest common backend-test scope.
+- The full `qa-gate.ps1` against fixed base
+  `e26f0fff654293817043ce14cf6cde545f8f363c` passed all hooks and tests:
+  2681 passed, 89 skipped and 3 xpassed; coverage 4668/4803 statements (97%).
+  Evidence:
+  `C:/Users/u776341/.local/share/opencode/shell/f2cb94bb09817f13073690b0b9f5f19574c1ba19/sh_2854d66f00018ns9ITAp4NCMjU.out`.
+- PR #75 now uses `Refs #54` instead of automatic closure metadata. Merge-time
+  end-to-end review remains pending; no live backend or UI notebook execution was
+  enabled by this pass.
 
 ### Trusted intersphinx documentation inputs (#38 follow-up)
 
