@@ -602,7 +602,7 @@ The approval is also recorded in the
   end-to-end review remains pending; no live backend or UI notebook execution was
   enabled by this pass.
 
-### #54 current reviewer-only rework pass 2 evidence (2026-12-17)
+### #54 historical reviewer-only rework pass 2 evidence (2026-12-17)
 
 - The clean pre-edit `qa-baseline.ps1` passed all hooks with 2681 passed,
   89 skipped and 3 xpassed. Baseline, focused tests, full gate and guarded push
@@ -618,7 +618,7 @@ The approval is also recorded in the
 - Public NetworkX incoming diagnostic and `is_valid` checks are separate focused
   tests. The stray directional-aggregate explanation moved into its test docstring.
   The two allowed test modules passed all 331 focused tests.
-- Current full `qa-gate.ps1` against fixed base
+- Rework pass 2 full `qa-gate.ps1` against fixed base
   `e26f0fff654293817043ce14cf6cde545f8f363c` passed all hooks across 48 changed
   paths: 2694 passed, 89 skipped and 3 xpassed; coverage 4669/4803 statements (97%).
   Evidence:
@@ -627,6 +627,32 @@ The approval is also recorded in the
 - Earlier 2648/2681 gate counts above are historical, not current verification.
   Strict documentation QA was not rerun in this narrow pass. Merge-time end-to-end
   review remains pending; no live backend or UI notebook execution was enabled.
+
+### #54 current reviewer-only rework pass 3 evidence (2026-12-17)
+
+- The clean pre-edit `qa-baseline.ps1` passed all hooks with 2694 passed,
+  89 skipped and 3 xpassed. Evidence:
+  `C:/Users/u776341/.local/share/opencode/shell/f2cb94bb09817f13073690b0b9f5f19574c1ba19/sh_2856065a9001jI8RnrM0tMqStL.out`.
+- Only the two flagged comparison regressions changed. Endpoint diagnostic
+  attributes are separate parameterized cases with one logical assertion each;
+  the source-only constant regression supplies satisfied target evidence.
+  Source breach and target unverifiability coverage remain independently checked.
+  This is a green-to-green test refactor, not a production fix or a new red/green
+  behavior claim. The focused slices passed 4 and 1 cases respectively; comparison
+  and NetworkX inspector modules then passed all 334 tests (previously 331).
+- Full `qa-gate.ps1` against fixed base
+  `e26f0fff654293817043ce14cf6cde545f8f363c` passed all hooks across the same
+  48 changed paths: 2697 passed, 89 skipped and 3 xpassed; source coverage remains
+  4669/4803 statements (97%). Evidence:
+  `C:/Users/u776341/.local/share/opencode/shell/f2cb94bb09817f13073690b0b9f5f19574c1ba19/sh_285644f67001r5WJivpKxYvRfP.out`.
+  Scratch receipt: `.tmp/qa/reaxys/t-daa6f37736a240baa9b1953d170a143c.json`.
+- All invocations retain four workers, `--dist=loadfile`, and the approved
+  temporary absolute worktree-source `PYTHONPATH`, restored afterward. Native
+  `pwsh -File` gate/push invocations pass the unchanged configured pytest addopts
+  plus that scheduling through a single supported `-oaddopts` argument. No test
+  exclusions, production changes, QA-script/configuration edits or environment
+  operations were introduced. Strict docs were not rerun; merge-time end-to-end
+  review remains pending, with no live backend or UI notebook execution enabled.
 
 ### Trusted intersphinx documentation inputs (#38 follow-up)
 
