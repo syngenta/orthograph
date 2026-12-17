@@ -558,19 +558,19 @@ The approval is also recorded in the
   example defects: omitted required directional fields in the introductory
   notebook, and Case C's independent missing required `role` property evidence.
   Both examples now explicitly reflect the contract without weakening checks.
-- Current full `qa-gate.ps1` against fixed base
+- Historical implementation full `qa-gate.ps1` against fixed base
   `e26f0fff654293817043ce14cf6cde545f8f363c` passed all hooks and tests:
   2648 passed, 89 skipped, 3 xpassed; coverage 4668/4803 statements (97%).
   Evidence: `C:/Users/u776341/.local/share/opencode/shell/f2cb94bb09817f13073690b0b9f5f19574c1ba19/sh_2851aaa07001aIFlZv8F6I9BGn.out`.
   Scratch receipt: `.tmp/qa/reaxys/t-a23bc8abebf24ae49f60dbc8ff215512.json`.
-- Current strict `qa-docs.ps1` succeeded with the same source selection.
+- Historical implementation strict `qa-docs.ps1` succeeded with the same source selection.
   Build log and invocation receipt:
   `C:/Users/u776341/AppData/Local/Temp/opencode/qa-docs-95bb56e6e1474854bf63f99fa4e48563/`.
 - Historical failures remain preserved, but no longer describe the current gate.
   No installation, environment discovery, persistent configuration, QA-wrapper
   edits, test exclusions or live/UI notebook execution were introduced.
 
-### #54 reviewer-only rework pass 1 evidence (2026-12-17)
+### #54 historical reviewer-only rework pass 1 evidence (2026-12-17)
 
 - The pristine rework baseline with default `worksteal` scheduling failed with
   31 notebook-cell failures, 2617 passed, 89 skipped and 3 xpassed. Dependent
@@ -601,6 +601,32 @@ The approval is also recorded in the
 - PR #75 now uses `Refs #54` instead of automatic closure metadata. Merge-time
   end-to-end review remains pending; no live backend or UI notebook execution was
   enabled by this pass.
+
+### #54 current reviewer-only rework pass 2 evidence (2026-12-17)
+
+- The clean pre-edit `qa-baseline.ps1` passed all hooks with 2681 passed,
+  89 skipped and 3 xpassed. Baseline, focused tests, full gate and guarded push
+  use supported `PytestArgs @('-n','4','--dist=loadfile')` and the approved
+  temporary process-scoped absolute worktree-source `PYTHONPATH`, restored after
+  each invocation. No test exclusions or environment/configuration changes apply.
+- Source and target unmatched `BoundedDistribution(count=0)` regressions failed
+  before the fix and passed afterward. Matched and grouped unmatched checks now
+  share the observed-empty evidence check. Mixed empty/nonempty groups remain
+  unverifiable even with supplied moments; fully nonempty groups retain their
+  existing default-bound behavior. No population, default-floor or absent-partition
+  policy was redesigned.
+- Public NetworkX incoming diagnostic and `is_valid` checks are separate focused
+  tests. The stray directional-aggregate explanation moved into its test docstring.
+  The two allowed test modules passed all 331 focused tests.
+- Current full `qa-gate.ps1` against fixed base
+  `e26f0fff654293817043ce14cf6cde545f8f363c` passed all hooks across 48 changed
+  paths: 2694 passed, 89 skipped and 3 xpassed; coverage 4669/4803 statements (97%).
+  Evidence:
+  `C:/Users/u776341/.local/share/opencode/shell/f2cb94bb09817f13073690b0b9f5f19574c1ba19/sh_2855912d9001D9wN5E4E9FCxtx.out`.
+  Scratch receipt: `.tmp/qa/reaxys/t-56844dabb7ce48bcbb1dcdd824d083f6.json`.
+- Earlier 2648/2681 gate counts above are historical, not current verification.
+  Strict documentation QA was not rerun in this narrow pass. Merge-time end-to-end
+  review remains pending; no live backend or UI notebook execution was enabled.
 
 ### Trusted intersphinx documentation inputs (#38 follow-up)
 
