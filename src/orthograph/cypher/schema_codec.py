@@ -6,13 +6,14 @@ Two public functions:
 * :func:`model_from_json_schema` — reconstruct a Pydantic model from a JSON-Schema dict.
 
 Only scalar types are supported on the file-authored path (int, str, float, bool).
-Nested objects, arrays, enums, $ref, and anyOf/allOf/oneOf are rejected with a
+A scalar may be paired with null in a two-branch anyOf. Other unions, nested
+objects, arrays, enums, $ref, and allOf/oneOf are rejected with a
 :class:`~orthograph.cypher.exceptions.CypherQueryDefinitionError`.
 """
 
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, create_model
+from pydantic import BaseModel, Field, create_model
 
 from orthograph.cypher.exceptions import CypherQueryDefinitionError
 
@@ -25,8 +26,19 @@ _SCALAR_TYPE_MAP: dict[str, type] = {
     "boolean": bool,
 }
 
-# Constructs that are explicitly unsupported on the file-authored path.
-_UNSUPPORTED_CONSTRUCTS = ("$ref", "enum", "anyOf", "allOf", "oneOf")
+_NUMERIC_CONSTRAINTS = {
+    "minimum": "ge",
+    "exclusiveMinimum": "gt",
+    "maximum": "le",
+    "exclusiveMaximum": "lt",
+    "multipleOf": "multiple_of",
+}
+_STRING_CONSTRAINTS = {
+    "minLength": "min_length",
+    "maxLength": "max_length",
+    "pattern": "pattern",
+}
+_METADATA = {"title", "description", "examples", "default", "deprecated"}
 
 
 def model_to_json_schema(model: type[BaseModel]) -> dict[str, Any]:
@@ -47,9 +59,10 @@ def model_from_json_schema(
     Field rules
     -----------
     * Field names  ← ``schema["properties"].keys()``
-    * Required field ← name IN ``schema.get("required", [])``   → ``(T, ...)``
-    * Optional field ← name NOT in required                     → ``(T | None, default)``
-      where ``default = property.get("default", None)``
+    * Only names in ``required`` must be supplied. Omitted fields use their
+      literal default, or ``None`` if no default is specified.
+    * Explicit null requires an ``anyOf`` of a scalar and null. Numeric bounds,
+      multiples, string lengths and patterns apply to the scalar branch.
     * Model name   ← ``model_name`` arg, else ``schema.get("title")``, else
       ``"ReconstructedParams"``
 
@@ -63,7 +76,7 @@ def model_from_json_schema(
     CypherQueryDefinitionError
         * ``schema["type"] != "object"`` or ``"properties"`` missing.
         * A property uses an unsupported construct: ``$ref``, ``enum``,
-          ``"type": "array"``/``"object"``, ``anyOf``/``allOf``/``oneOf``,
+          ``"type": "array"``/``"object"``, general unions, ``allOf``/``oneOf``,
           or a ``"type"`` not in the scalar table.
     """  # NOQA E501
     if schema.get("type") != "object":
@@ -80,42 +93,47 @@ def model_from_json_schema(
     field_definitions: dict[str, Any] = {}
 
     for field_name, prop in properties.items():
-        _check_unsupported(field_name, prop)
-
-        raw_type = prop.get("type")
-        if raw_type not in _SCALAR_TYPE_MAP:
-            raise CypherQueryDefinitionError(
-                f"schema_codec: field {field_name!r} "
-                f"uses unsupported type {raw_type!r}. "
-                f"Supported: {sorted(_SCALAR_TYPE_MAP)}"
-            )
-        python_type = _SCALAR_TYPE_MAP[raw_type]
-
-        if field_name in required_names:
-            field_definitions[field_name] = (python_type, ...)
-        else:
-            default = prop.get("default", None)
-            field_definitions[field_name] = (python_type | None, default)
+        annotation = _field_annotation(field_name, prop)
+        default = ... if field_name in required_names else prop.get("default")
+        field_definitions[field_name] = (annotation, default)
 
     return create_model(name, **field_definitions)
 
 
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
+def _field_annotation(field_name: str, prop: dict[str, Any]) -> Any:
+    """Decode a scalar or Pydantic's nullable scalar without widening unions."""
+    prefix = f"schema_codec: field {field_name!r}"
+    nullable = "anyOf" in prop
+    scalar = prop
+    if nullable:
+        branches = prop["anyOf"]
+        if (
+            not isinstance(branches, list)
+            or len(branches) != 2
+            or {"type": "null"} not in branches
+            or prop.keys() - _METADATA - {"anyOf"}
+        ):
+            raise CypherQueryDefinitionError(f"{prefix} uses unsupported anyOf")
+        scalar = branches[1] if branches[0] == {"type": "null"} else branches[0]
 
+    raw_type = scalar.get("type") if isinstance(scalar, dict) else None
+    if not isinstance(raw_type, str) or raw_type not in _SCALAR_TYPE_MAP:
+        raise CypherQueryDefinitionError(f"{prefix} uses unsupported type {raw_type!r}")
 
-def _check_unsupported(field_name: str, prop: dict[str, Any]) -> None:
-    """Raise CypherQueryDefinitionError if prop uses an unsupported construct."""
-    for construct in _UNSUPPORTED_CONSTRUCTS:
-        if construct in prop:
-            raise CypherQueryDefinitionError(
-                f"schema_codec: field {field_name!r}"
-                f" uses unsupported construct {construct!r}"
-            )
-    raw_type = prop.get("type")
-    if raw_type in ("array", "object"):
+    constraints: dict[str, str] = {}
+    if raw_type in ("integer", "number"):
+        constraints = _NUMERIC_CONSTRAINTS
+    elif raw_type == "string":
+        constraints = _STRING_CONSTRAINTS
+
+    unsupported = scalar.keys() - _METADATA - {"type"} - constraints.keys()
+    if unsupported:
         raise CypherQueryDefinitionError(
-            f"schema_codec: field {field_name!r} "
-            f"uses unsupported construct {raw_type!r}"
+            f"{prefix} uses unsupported constructs {sorted(unsupported)}"
         )
+
+    annotation: Any = _SCALAR_TYPE_MAP[raw_type]
+    options = {arg: scalar[key] for key, arg in constraints.items() if key in scalar}
+    if options:
+        annotation = Annotated[annotation, Field(**options)]
+    return annotation | None if nullable else annotation
