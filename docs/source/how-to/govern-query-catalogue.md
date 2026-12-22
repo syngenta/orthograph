@@ -88,6 +88,12 @@ catalogue = load_catalogue("queries/filmography.yaml")
 result = validate_catalogue(catalogue, definition)
 ```
 
+In `params_schema`, list a field in `required` to require its presence. To
+accept an explicit null, use `anyOf` with one scalar branch and one
+`{type: "null"}` branch. For example, a required `limit` can accept null or a
+positive integer with `anyOf: [{type: integer, minimum: 1}, {type: "null"}]`.
+A default by itself does not allow explicit null. General unions are unsupported.
+
 ---
 
 ## Validate against a live profile as well
